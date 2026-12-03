@@ -1,0 +1,418 @@
+/* frontend/src/styles/ExecutionsPage.css */
+
+.executions-page {
+  --hub-surface: #ffffff;
+  --hub-surface-alt: #f8fafc;
+  --hub-surface-hover: #f1f5f9;
+  --hub-border: #e2e8f0;
+  --hub-text-main: #0f172a;
+  --hub-text-muted: #64748b;
+  --hub-icon-bg: rgba(0, 102, 204, 0.1);
+  --hub-icon-color: #0066cc;
+  --hub-tag-bg: #f1f5f9;
+  --hub-tag-text: #475569;
+  --hub-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  color: var(--hub-text-main);
+}
+
+[data-theme="dark"] .executions-page,
+.dark .executions-page,
+body.dark-mode .executions-page {
+  --hub-surface: #0f172a;
+  --hub-surface-alt: #162033;
+  --hub-surface-hover: #1e293b;
+  --hub-border: rgba(148, 163, 184, 0.18);
+  --hub-text-main: #f1f5f9;
+  --hub-text-muted: #94a3b8;
+  --hub-icon-bg: rgba(56, 189, 248, 0.14);
+  --hub-icon-color: #38bdf8;
+  --hub-tag-bg: rgba(148, 163, 184, 0.14);
+  --hub-tag-text: #cbd5e1;
+  --hub-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Encabezado / Hero Banner */
+.executions-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.65rem 1.75rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #002855 0%, #0033a0 65%, #0066cc 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(0, 40, 85, 0.22);
+}
+
+.executions-header-info h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff !important;
+}
+
+.executions-header-info p {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
+.executions-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pool-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.42rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.pool-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+/* Títulos de sección */
+.executions-page h2 {
+  color: #fff;
+}
+
+/* Tarjetas KPI y Tarjetas de Acceso Rápido / Suites */
+.executions-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+}
+
+.exec-kpi-card,
+.suite-card,
+.live-run-card,
+.history-table-card,
+.report-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.15rem 1.25rem;
+  background-color: var(--hub-surface);
+  border: 1px solid var(--hub-border);
+  border-radius: 12px;
+  color: var(--hub-text-main);
+  box-shadow: var(--hub-shadow);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.exec-kpi-card:hover,
+.suite-card:hover {
+  transform: translateY(-2px);
+}
+
+.exec-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hub-text-muted);
+}
+
+.exec-kpi-value {
+  margin-top: 0.35rem;
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--hub-text-main);
+}
+
+.exec-kpi-sub {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--hub-text-muted);
+}
+
+.exec-kpi-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background-color: var(--hub-icon-bg);
+  color: var(--hub-icon-color);
+  flex-shrink: 0;
+}
+
+/* Barra de pestañas internas */
+.executions-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--hub-border);
+  padding-bottom: 0.75rem;
+}
+
+.executions-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.3rem;
+  border-radius: 10px;
+  background-color: var(--hub-surface);
+  border: 1px solid var(--hub-border);
+}
+
+.exec-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hub-text-muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.exec-tab-btn:hover {
+  background-color: var(--hub-surface-hover);
+  color: var(--hub-text-main);
+}
+
+.exec-tab-btn.active {
+  background-color: #0055b8;
+  color: #ffffff;
+}
+
+.exec-tab-badge {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.exec-tab-btn:not(.active) .exec-tab-badge {
+  background-color: var(--hub-icon-bg);
+  color: var(--hub-icon-color);
+}
+
+/* Contenedor principal de la vista activa */
+.executions-content-area {
+  background-color: var(--hub-surface);
+  border: 1px solid var(--hub-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  color: var(--hub-text-main);
+  box-shadow: var(--hub-shadow);
+}
+
+/* Tablas e inputs internos en Modo Claro y Oscuro */
+.executions-page table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: var(--hub-surface);
+  color: var(--hub-text-main);
+}
+
+.executions-page thead th {
+  background-color: var(--hub-surface-alt);
+  color: var(--hub-text-muted);
+  border-bottom: 1px solid var(--hub-border);
+}
+
+.executions-page tbody td {
+  border-bottom: 1px solid var(--hub-border);
+  color: var(--hub-text-main);
+}
+
+.executions-page tbody tr:hover {
+  background-color: var(--hub-surface-hover);
+}
+
+.executions-page input,
+.executions-page select {
+  background-color: var(--hub-surface-alt);
+  border: 1px solid var(--hub-border);
+  color: var(--hub-text-main);
+}
+
+/* Botones reutilizables del módulo */
+.btn-exec-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: none;
+  background-color: #0055b8;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-exec-primary:hover:not(:disabled) {
+  background-color: #003d87;
+}
+
+.btn-exec-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-exec-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-exec-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+/* Badges de estado */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.status-pill.succeeded {
+  background-color: rgba(22, 163, 74, 0.14);
+  color: #22c55e;
+}
+
+.status-pill.failed {
+  background-color: rgba(220, 38, 38, 0.14);
+  color: #f87171;
+}
+
+.status-pill.running {
+  background-color: rgba(2, 132, 199, 0.14);
+  color: #38bdf8;
+}
+
+.status-pill.canceled {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: var(--hub-text-muted);
+}
+
+/* Drawer Lateral (Lanzar Ejecución en Azure DevOps) */
+.launch-drawer-panel {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-left: 1px solid #e2e8f0;
+}
+
+[data-theme="dark"] .launch-drawer-panel,
+.dark .launch-drawer-panel,
+body.dark-mode .launch-drawer-panel {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.22) !important;
+}
+
+[data-theme="dark"] .launch-drawer-panel label,
+[data-theme="dark"] .launch-drawer-panel strong,
+[data-theme="dark"] .launch-drawer-panel h3,
+.dark .launch-drawer-panel label,
+.dark .launch-drawer-panel strong,
+.dark .launch-drawer-panel h3,
+body.dark-mode .launch-drawer-panel label,
+body.dark-mode .launch-drawer-panel strong,
+body.dark-mode .launch-drawer-panel h3 {
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .launch-drawer-panel select,
+[data-theme="dark"] .launch-drawer-panel input,
+.dark .launch-drawer-panel select,
+.dark .launch-drawer-panel input,
+body.dark-mode .launch-drawer-panel select,
+body.dark-mode .launch-drawer-panel input {
+  background-color: #162033 !important;
+  border-color: rgba(148, 163, 184, 0.25) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .env-option-card,
+.dark .env-option-card,
+body.dark-mode .env-option-card {
+  background-color: #162033 !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .env-option-card.selected,
+.dark .env-option-card.selected,
+body.dark-mode .env-option-card.selected {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .launch-drawer-footer,
+.dark .launch-drawer-footer,
+body.dark-mode .launch-drawer-footer {
+  background-color: #0b1220 !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.18) !important;
+}
+
+/* Animación de giro para botón Sincronizar */
+.spin {
+  animation: exec-spin 0.9s linear infinite;
+}
+
+@keyframes exec-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 768px) {
+  .executions-page {
+    padding: 1rem;
+  }
+
+  .executions-header {
+    padding: 1.15rem;
+  }
+}

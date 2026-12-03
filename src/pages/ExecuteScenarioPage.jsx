@@ -23,11 +23,21 @@ function getInitialConnection() {
   const savedMode = localStorage.getItem("pos_conn_mode") || "ADB";
   if (savedMode === "WIFI") {
     return {
+      mode: "WIFI",
       ip: localStorage.getItem("pos_device_ip") || "",
       port: localStorage.getItem("pos_device_port") || "5000",
+      comPort: "",
     };
   }
-  return { ip: "127.0.0.1", port: "5000" };
+  if (savedMode === "SERIAL") {
+    return {
+      mode: "SERIAL",
+      ip: "",
+      port: "",
+      comPort: localStorage.getItem("pos_serial_port") || "COM3",
+    };
+  }
+  return { mode: "ADB", ip: "127.0.0.1", port: "5000", comPort: "" };
 }
 
 const INITIAL_FORM_DATA = {
@@ -135,14 +145,26 @@ export default function ExecuteScenarioPage() {
     localStorage.setItem("pos_env_ready", ready ? "true" : "false");
   }, []);
 
-  const handleConnectionChange = useCallback(({ mode, ip, port }) => {
+  const handleConnectionChange = useCallback(({ mode, ip, port, comPort }) => {
+    const normalizedMode = String(mode || "ADB").toUpperCase();
+
     setFormData((prev) => {
-      const nextIp = mode === "WIFI" ? ip || "" : ip;
-      const nextPort = String(port || "5000");
+      const nextIp =
+        normalizedMode === "SERIAL"
+          ? ""
+          : normalizedMode === "WIFI"
+          ? ip || ""
+          : ip || "127.0.0.1";
+      const nextPort =
+        normalizedMode === "SERIAL" ? "" : String(port || "5000");
+      const nextComPort =
+        normalizedMode === "SERIAL" ? comPort || "COM3" : "";
 
       if (
+        prev.connection?.mode === normalizedMode &&
         prev.connection?.ip === nextIp &&
-        String(prev.connection?.port) === nextPort
+        String(prev.connection?.port || "") === nextPort &&
+        (prev.connection?.comPort || "") === nextComPort
       ) {
         return prev;
       }
@@ -151,8 +173,10 @@ export default function ExecuteScenarioPage() {
         ...prev,
         connection: {
           ...prev.connection,
+          mode: normalizedMode,
           ip: nextIp,
           port: nextPort,
+          comPort: nextComPort,
         },
       };
     });
@@ -250,7 +274,6 @@ export default function ExecuteScenarioPage() {
 
         setExecutionData(data);
 
-        // Si la ejecución ya concluyó en backend, restaurar botón azul
         if (FINAL_EXECUTION_STATUSES.includes(status)) {
           setIsExecuting(false);
           setExecutionId(null);
@@ -446,7 +469,16 @@ export default function ExecuteScenarioPage() {
       return;
     }
 
-    if (!formData.connection?.ip || !formData.connection?.port) {
+    const connMode = String(
+      formData.connection?.mode || localStorage.getItem("pos_conn_mode") || "ADB"
+    ).toUpperCase();
+
+    if (connMode === "SERIAL") {
+      if (!formData.connection?.comPort) {
+        alert("Por favor seleccione el Puerto Serial COM del POS.");
+        return;
+      }
+    } else if (!formData.connection?.ip || !formData.connection?.port) {
       alert("Por favor complete los Parámetros de Conexión (IP y Puerto).");
       return;
     }

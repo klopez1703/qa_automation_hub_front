@@ -31,7 +31,7 @@ export default function ThemeToggle() {
       <span className="theme-toggle-icon" aria-hidden="true">
         {isDark ? "☀️" : "🌙"}
       </span>
-      <span>{isDark ? "Modo Claro" : "Modo Oscuro"}</span>
+      {/* <span>{isDark ? "Modo Claro" : "Modo Oscuro"}</span> */}
     </button>
   );
 }

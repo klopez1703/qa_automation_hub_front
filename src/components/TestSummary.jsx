@@ -13,7 +13,12 @@ export default function TestSummary({
   loading = false,
 }) {
   const { connection = {}, parameters = {} } = formData;
-  const { ip = "127.0.0.1", port = "5000" } = connection;
+  const {
+    mode = "ADB",
+    ip = "127.0.0.1",
+    port = "5000",
+    comPort = "",
+  } = connection;
   const {
     monto = "0",
     propina = "0",
@@ -24,6 +29,14 @@ export default function TestSummary({
   } = parameters;
 
   const isAnulacion = submodulo === "ANULACION";
+  const normalizedMode = String(mode || "ADB").toUpperCase();
+
+  const servicioTexto =
+    normalizedMode === "SERIAL"
+      ? `Puerto Serial (${comPort || "Sin asignar"})`
+      : normalizedMode === "ADB"
+        ? `ADB USB (${ip || "127.0.0.1"}:${port || "5000"})`
+        : `${ip || "—"}:${port || "5000"}`;
 
   const numMonto = parseFloat(String(monto).replace(",", ".")) || 0;
   const numPropina = parseFloat(String(propina).replace(",", ".")) || 0;
@@ -63,9 +76,7 @@ export default function TestSummary({
 
           <div className="ts-detail-row">
             <dt className="ts-detail-term">Servicio</dt>
-            <dd className="ts-detail-value">
-              {ip}:{port}
-            </dd>
+            <dd className="ts-detail-value">{servicioTexto}</dd>
           </div>
 
           {!isAnulacion && (
