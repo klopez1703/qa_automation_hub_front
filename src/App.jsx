@@ -1,98 +1,6 @@
-// import { useEffect } from "react";
-// import { BrowserRouter, Routes, Route } from "react-router-dom";
-// import { AuthProvider } from "./context/AuthContext";
-// import ProtectedRoute from "./components/ProtectedRoute";
-// import { PublicRoute } from "./components/PublicRoute";
-// import Layout from "./components/Layout";
-
-// import LoginPage from "./pages/LoginPage";
-// import ExecuteScenarioPage from "./pages/ExecuteScenarioPage";
-// import ExecutionsPage from "./pages/ExecutionsPage";
-// import ScenariosAdminPage from "./pages/ScenariosAdminPage";
-// import UsersAdminPage from "./pages/UsersAdminPage";
-// import MatrixGeneratorPage from "./pages/MatrixGeneratorPage";
-// import TicketsPage from "./pages/TicketsPage";
-// import ChangePasswordPage from "./pages/ChangePassword";
-// import ProfilePage from "./pages/ProfilePage";
-
-// import "./styles/theme.css";
-
-// function withLayout(children, { roles, anyPermissions } = {}) {
-//   return (
-//     <ProtectedRoute roles={roles} anyPermissions={anyPermissions}>
-//       <Layout>{children}</Layout>
-//     </ProtectedRoute>
-//   );
-// }
-
-// export default function App() {
-//   return (
-//     <AuthProvider>
-//       <BrowserRouter
-//         future={{
-//           v7_startTransition: true,
-//           v7_relativeSplatPath: true,
-//         }}
-//       >
-//         <Routes>
-//           {/* Rutas públicas / cambio obligatorio de clave */}
-//           <Route path="/login" element={<LoginPage />} />
-//           <Route path="/cambiar-contrasena" element={<ChangePasswordPage />} />
-
-//           {/* Rutas protegidas por permisos */}
-//           <Route
-//             path="/"
-//             element={withLayout(<ExecuteScenarioPage />, {
-//               anyPermissions: ["PRUEBAS_EJECUTAR"],
-//             })}
-//           />
-
-//           <Route path="/profile" element={withLayout(<ProfilePage />)} />
-          
-//           <Route
-//             path="/executions"
-//             element={withLayout(<ExecutionsPage />, {
-//               anyPermissions: [
-//                 "HISTORIAL_VER_PROPIO",
-//                 "HISTORIAL_VER_SQUAD",
-//                 "HISTORIAL_VER_TODO",
-//               ],
-//             })}
-//           />
-
-//           <Route
-//             path="/matrix"
-//             element={withLayout(<MatrixGeneratorPage />, {
-//               anyPermissions: ["MATRIZ_VER"],
-//             })}
-//           />
-
-//           {/* Gestión de tickets: accesible para todos los usuarios autenticados */}
-//           <Route path="/tickets" element={withLayout(<TicketsPage />)} />
-
-//           <Route
-//             path="/scenarios"
-//             element={withLayout(<ScenariosAdminPage />, {
-//               roles: ["ADMIN"],
-//               anyPermissions: ["CATALOGO_GESTIONAR"],
-//             })}
-//           />
-
-//           <Route
-//             path="/users"
-//             element={withLayout(<UsersAdminPage />, {
-//               roles: ["ADMIN"],
-//               anyPermissions: ["USUARIOS_GESTIONAR"],
-//             })}
-//           />
-//         </Routes>
-//       </BrowserRouter>
-//     </AuthProvider>
-//   );
-// }
-
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { WorkspaceProvider } from "./context/WorkspaceContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/Layout";
 
@@ -106,6 +14,7 @@ import MatrixGeneratorPage from "./pages/MatrixGeneratorPage";
 import TicketsPage from "./pages/TicketsPage";
 import ChangePasswordPage from "./pages/ChangePassword";
 import ProfilePage from "./pages/ProfilePage";
+import ExecutionsPipelenesPage from "./pages/ExecutionsPipelenePage";
 
 import "./styles/theme.css";
 
@@ -120,69 +29,88 @@ function withLayout(children, { roles, anyPermissions } = {}) {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter
-        future={{
-          v7_startTransition: true,
-          v7_relativeSplatPath: true,
-        }}
-      >
-        <Routes>
-          {/* Rutas públicas / cambio obligatorio de clave */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/cambiar-contrasena" element={<ChangePasswordPage />} />
+      <WorkspaceProvider>
+        <BrowserRouter
+          future={{
+            v7_startTransition: true,
+            v7_relativeSplatPath: true,
+          }}
+        >
+          <Routes>
+            {/* Rutas públicas */}
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/cambiar-contrasena" element={<ChangePasswordPage />} />
 
-          {/* Dashboard general (accesible para todos los usuarios autenticados) */}
-          <Route path="/" element={withLayout(<DashboardPage />)} />
+            {/* Workspace 1: Portal Automatización */}
+            <Route path="/" element={withLayout(<DashboardPage />)} />
+            <Route path="/profile" element={withLayout(<ProfilePage />)} />
 
-          {/* Perfil del usuario (accesible para todos los roles) */}
-          <Route path="/profile" element={withLayout(<ProfilePage />)} />
+            <Route
+              path="/executescenario"
+              element={withLayout(<ExecuteScenarioPage />, {
+                anyPermissions: ["PRUEBAS_EJECUTAR"],
+              })}
+            />
 
-          {/* Rutas protegidas por permisos */}
-          <Route
-            path="/executescenario"
-            element={withLayout(<ExecuteScenarioPage />, {
-              anyPermissions: ["PRUEBAS_EJECUTAR"],
-            })}
-          />
+            <Route
+              path="/executions"
+              element={withLayout(<ExecutionsPage />, {
+                anyPermissions: [
+                  "HISTORIAL_VER_PROPIO",
+                  "HISTORIAL_VER_SQUAD",
+                  "HISTORIAL_VER_TODO",
+                ],
+              })}
+            />
 
-          <Route
-            path="/executions"
-            element={withLayout(<ExecutionsPage />, {
-              anyPermissions: [
-                "HISTORIAL_VER_PROPIO",
-                "HISTORIAL_VER_SQUAD",
-                "HISTORIAL_VER_TODO",
-              ],
-            })}
-          />
+            <Route
+              path="/matrix"
+              element={withLayout(<MatrixGeneratorPage />, {
+                anyPermissions: ["MATRIZ_VER"],
+              })}
+            />
 
-          <Route
-            path="/matrix"
-            element={withLayout(<MatrixGeneratorPage />, {
-              anyPermissions: ["MATRIZ_VER"],
-            })}
-          />
+            <Route path="/tickets" element={withLayout(<TicketsPage />)} />
 
-          {/* Gestión de tickets: accesible para todos los usuarios autenticados */}
-          <Route path="/tickets" element={withLayout(<TicketsPage />)} />
+            <Route
+              path="/scenarios"
+              element={withLayout(<ScenariosAdminPage />, {
+                roles: ["ADMIN"],
+                anyPermissions: ["CATALOGO_GESTIONAR"],
+              })}
+            />
 
-          <Route
-            path="/scenarios"
-            element={withLayout(<ScenariosAdminPage />, {
-              roles: ["ADMIN"],
-              anyPermissions: ["CATALOGO_GESTIONAR"],
-            })}
-          />
+            <Route
+              path="/users"
+              element={withLayout(<UsersAdminPage />, {
+                roles: ["ADMIN"],
+                anyPermissions: ["USUARIOS_GESTIONAR"],
+              })}
+            />
 
-          <Route
-            path="/users"
-            element={withLayout(<UsersAdminPage />, {
-              roles: ["ADMIN"],
-              anyPermissions: ["USUARIOS_GESTIONAR"],
-            })}
-          />
-        </Routes>
-      </BrowserRouter>
+            {/* Workspace 2: Pipelines Azure DevOps (Self-Service Hub) */}
+            <Route
+              path="/pipelines"
+              element={withLayout(<ExecutionsPipelenesPage initialView="dashboard" />)}
+            />
+            <Route
+              path="/pipelines/suites"
+              element={withLayout(<ExecutionsPipelenesPage initialView="catalog" />)}
+            />
+            <Route
+              path="/pipelines/monitor"
+              element={withLayout(<ExecutionsPipelenesPage initialView="monitor" />)}
+            />
+            <Route
+              path="/pipelines/history"
+              element={withLayout(<ExecutionsPipelenesPage initialView="history" />)}
+            />
+
+            {/* Redirección por si quedó algún enlace antiguo */}
+            <Route path="/pipelene" element={<Navigate to="/pipelines" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </WorkspaceProvider>
     </AuthProvider>
   );
 }

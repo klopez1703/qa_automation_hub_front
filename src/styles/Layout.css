@@ -37,7 +37,7 @@
 
 .sidebar-theme-row {
   margin-top: 14px;
-  width: 100%;
+  width: 40%;
 }
 
 .sidebar .theme-toggle-btn {
@@ -461,6 +461,181 @@
   font-size: 0.78rem;
   color: #94a3b8;
   margin-bottom: 4px;
+}
+
+/* --- Selector de Workspace en Sidebar (Layout.jsx) --- */
+/* --- Selector de Workspace en Sidebar (Layout.jsx) --- */
+.sidebar-workspace-selector {
+  position: relative;
+  margin: 0.75rem 0 1rem;
+  z-index: 50;
+}
+
+.sidebar-workspace-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: var(--ink);
+  color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sidebar-workspace-btn:hover {
+  /* background-color: #13325b; */
+  background-color: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+html[data-theme="dark"] .sidebar-workspace-btn{
+  background-color: #070b14;
+}
+
+.sidebar-workspace-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background-color: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.sidebar-workspace-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-workspace-text strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-workspace-text span {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  margin-top: 0.1rem;
+}
+
+.sidebar-workspace-chevron {
+  color: #cbd5e1;
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.sidebar-workspace-chevron.open {
+  transform: rotate(180deg);
+}
+
+.sidebar-workspace-menu {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  left: 0;
+  right: 0;
+  z-index: 999;
+  padding: 0.45rem;
+  border-radius: 12px;
+  background-color: var(--ink);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .sidebar-workspace-menu{
+  background-color: #070b14;
+}
+
+.sidebar-workspace-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7dd3fc;
+}
+
+.sidebar-workspace-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.65rem;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.sidebar-workspace-option:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.sidebar-workspace-option.selected {
+  background-color: #0055b8;
+}
+
+.sidebar-workspace-option-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sidebarWorkspace{
+  display: grid;
+}
+
+.sidebar-workspace-option-icon {
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+/* .sidebar-workspace-option div {
+  display: flex;
+  flex-direction: column;
+} */
+
+.sidebar-workspace-option strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.sidebar-workspace-option span {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.sidebar-workspace-check {
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.sidebar-section-label {
+  padding: 0.35rem 0.5rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.52);
+  text-transform: uppercase;
 }
 
 @media (max-width: 768px) {
