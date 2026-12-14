@@ -11,6 +11,7 @@ export function formatRoleLabel(roleName) {
   if (upper === 'ADMIN') return 'Admin';
   if (upper === 'QA_MANUAL' || upper === 'QA_FUNCIONAL') return 'QA Funcional';
   if (upper === 'QA_AUTOMATIZADOR') return 'QA Automatizador';
+  if (upper === 'ADMIN_SQUAD') return 'Coordinador';
   return roleName;
 }
 

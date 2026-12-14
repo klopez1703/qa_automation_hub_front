@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { formatRoleLabel } from "./ExecutorProfileModal";
@@ -26,9 +26,8 @@ function getInitials(name = "") {
 
 export default function Layout({ children }) {
   const { auth, logout } = useAuth();
-  const { workspace, setWorkspace, workspaces, isPipelinesWorkspace } = useWorkspace();
+  const { isPipelinesWorkspace } = useWorkspace();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const [currentUser, setCurrentUser] = useState(() => {
     const saved = JSON.parse(localStorage.getItem("qa-hub-auth") || "null");
@@ -38,6 +37,12 @@ export default function Layout({ children }) {
   const [pendingTickets, setPendingTickets] = useState(0);
   const [ticketToast, setTicketToast] = useState(null);
   const lastSeenTicketId = useRef(null);
+
+  // Notificaciones in-app (vencimiento préstamo, escalamiento tickets, delegación)
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifWrapRef = useRef(null);
 
   // Buscador global superior
   const [globalQuery, setGlobalQuery] = useState("");
@@ -50,20 +55,30 @@ export default function Layout({ children }) {
       ? currentUser?.role?.name
       : currentUser?.role || "";
 
-  const isAdmin = rawRole.toUpperCase() === "ADMIN";
-  const formattedRole = formatRoleLabel(rawRole || "QA_FUNCIONAL");
+  const upperRole = rawRole.toUpperCase();
+  const isSuperAdmin = upperRole === "ADMIN";
+  const isSquadAdmin = upperRole === "ADMIN_SQUAD";
+  const isAnyAdmin = isSuperAdmin || isSquadAdmin;
+
+  const formattedRole = currentUser?.isDelegatedSquadAdmin
+    ? "Admin Squad (Segundo Mando)"
+    : formatRoleLabel(rawRole || "QA_FUNCIONAL");
   const initials = getInitials(currentUser?.name);
 
-  // Permisos del Portal de Automatización
   const can = (permission) => {
-    if (isAdmin) return true;
+    if (isSuperAdmin) return true;
+    if (
+      isSquadAdmin &&
+      ["USUARIOS_GESTIONAR", "HISTORIAL_VER_SQUAD", "TICKETS_APROBAR_SQUAD"].includes(permission)
+    ) {
+      return true;
+    }
     const perms = currentUser?.permissions || [];
     return perms.includes("*") || perms.includes(permission);
   };
 
-  const canAny = (...perms) => isAdmin || perms.some((p) => can(p));
+  const canAny = (...perms) => isSuperAdmin || perms.some((p) => can(p));
 
-  // Rutas rápidas dinámicas según el Workspace activo
   const quickRoutes = isPipelinesWorkspace
     ? [
         {
@@ -124,7 +139,7 @@ export default function Layout({ children }) {
         },
         {
           label: "Gestión de Tickets",
-          sub: "Solicitudes de permisos y acceso a proyectos",
+          sub: "Solicitudes de permisos, VB y extensiones de préstamo",
           path: "/tickets",
           show: true,
         },
@@ -136,7 +151,7 @@ export default function Layout({ children }) {
         },
         {
           label: "Usuarios y Squads",
-          sub: "Administración de ejecutadores QA",
+          sub: "Administración de ejecutadores, préstamos y segundo mando",
           path: "/users",
           show: can("USUARIOS_GESTIONAR"),
         },
@@ -154,7 +169,6 @@ export default function Layout({ children }) {
       r.sub.toLowerCase().includes(globalQuery.toLowerCase())
   );
 
-  // Atajo Ctrl + K y cierre al hacer clic fuera
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -163,12 +177,16 @@ export default function Layout({ children }) {
         setSearchOpen(true);
       } else if (e.key === "Escape") {
         setSearchOpen(false);
+        setNotifOpen(false);
       }
     };
 
     const onClickOutside = (e) => {
       if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
         setSearchOpen(false);
+      }
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+        setNotifOpen(false);
       }
     };
 
@@ -180,7 +198,7 @@ export default function Layout({ children }) {
     };
   }, []);
 
-  // Sincronizar permisos y datos del usuario
+  // Sincronizar permisos, rol efectivo (incluyendo delegación) y notificaciones
   useEffect(() => {
     const syncUserAccess = async () => {
       const saved = JSON.parse(localStorage.getItem("qa-hub-auth") || "null");
@@ -191,13 +209,27 @@ export default function Layout({ children }) {
         const res = await fetch(`${API_BASE}/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.user) {
-          const updated = { ...(saved || auth), token, user: data.user };
-          localStorage.setItem("qa-hub-auth", JSON.stringify(updated));
-          setCurrentUser(data.user);
-          window.dispatchEvent(new Event("qa-auth-updated"));
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          if (data.user) {
+            const updated = { ...(saved || auth), token, user: data.user };
+            localStorage.setItem("qa-hub-auth", JSON.stringify(updated));
+            setCurrentUser(data.user);
+            window.dispatchEvent(new Event("qa-auth-updated"));
+          }
+        }
+
+        const notifRes = await fetch(`${API_BASE}/squad-governance/notifications`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (notifRes.ok) {
+          const nData = await notifRes.json();
+          setNotifications(nData.items || []);
+          setUnreadNotifs(nData.unreadCount || 0);
         }
       } catch {
         // Silencioso
@@ -210,20 +242,22 @@ export default function Layout({ children }) {
     };
 
     syncUserAccess();
+    const interval = setInterval(syncUserAccess, 30000);
     window.addEventListener("focus", syncUserAccess);
     window.addEventListener("qa-auth-updated", handleLocalUpdate);
 
     return () => {
+      clearInterval(interval);
       window.removeEventListener("focus", syncUserAccess);
       window.removeEventListener("qa-auth-updated", handleLocalUpdate);
     };
-  }, [auth]);
+  }, [auth, logout]);
 
-  // Monitoreo de tickets pendientes para ADMIN (en Portal Automatización)
+  // Monitoreo de tickets pendientes para ADMIN (Super Admin) y ADMIN_SQUAD
   useEffect(() => {
     const saved = JSON.parse(localStorage.getItem("qa-hub-auth") || "null");
     const token = saved?.token || auth?.token;
-    if (!isAdmin || !token) return;
+    if (!isAnyAdmin || !token) return;
 
     const checkPendingTickets = async () => {
       try {
@@ -253,13 +287,43 @@ export default function Layout({ children }) {
     checkPendingTickets();
     const interval = setInterval(checkPendingTickets, 10000);
     return () => clearInterval(interval);
-  }, [isAdmin, auth?.token]);
+  }, [isAnyAdmin, auth?.token]);
+
+  async function markAllNotificationsRead() {
+    const saved = JSON.parse(localStorage.getItem("qa-hub-auth") || "null");
+    const token = saved?.token || auth?.token;
+    setNotifications([]);
+    setUnreadNotifs(0);
+    if (!token) return;
+
+    await fetch(`${API_BASE}/squad-governance/notifications/read-all`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
+
+  async function handleNotificationClick(notif) {
+    const saved = JSON.parse(localStorage.getItem("qa-hub-auth") || "null");
+    const token = saved?.token || auth?.token;
+
+    setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
+    setUnreadNotifs((prev) => Math.max(0, prev - 1));
+    setNotifOpen(false);
+
+    if (token) {
+      await fetch(`${API_BASE}/squad-governance/notifications/${notif.id}/read`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+
+    if (notif.actionUrl) {
+      navigate(notif.actionUrl);
+    }
+  }
 
   return (
     <div className="app-shell">
-      {/* ====================================================================
-          BARRA LATERAL IZQUIERDA (CAMBIA SEGÚN EL WORKSPACE)
-          ==================================================================== */}
       <aside className="sidebar">
         <img
           src="/logoFicohsa-blanco.png"
@@ -271,11 +335,9 @@ export default function Layout({ children }) {
           {isPipelinesWorkspace ? "Self-Service Hub" : "Portal QA Automation"}
         </div>
 
-        {/* Selector de Workspace */}
         <WorkspaceSelector />
 
         {isPipelinesWorkspace ? (
-          /* --- MENÚ WORKSPACE 2: PIPELINES AZURE DEVOPS --- */
           <nav className="nav-links">
             <NavLink
               to="/pipelines"
@@ -307,7 +369,6 @@ export default function Layout({ children }) {
             </NavLink>
           </nav>
         ) : (
-          /* --- MENÚ WORKSPACE 1: PORTAL AUTOMATIZACIÓN (PERMISOS Y ROLES) --- */
           <nav className="nav-links">
             <NavLink
               to="/"
@@ -352,7 +413,7 @@ export default function Layout({ children }) {
               }
             >
               <IoTicket className="icon" /> Gestión de tickets
-              {isAdmin && pendingTickets > 0 && (
+              {isAnyAdmin && pendingTickets > 0 && (
                 <span className="nav-ticket-badge">{pendingTickets}</span>
               )}
             </NavLink>
@@ -371,13 +432,13 @@ export default function Layout({ children }) {
                 to="/users"
                 className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               >
-                <BiSolidUserCircle className="icon" /> Usuarios
+                <BiSolidUserCircle className="icon" />{" "}
+                {isSquadAdmin ? "Mi Squad" : "Usuarios"}
               </NavLink>
             )}
           </nav>
         )}
 
-        {/* Bloque inferior centrado */}
         <div className="sidebar-footer sidebar-footer--centered">
           <div
             className="sidebar-profile-card"
@@ -389,9 +450,9 @@ export default function Layout({ children }) {
             <div className="sidebar-user-role-sub">{formattedRole}</div>
           </div>
 
-          <div className="sidebar-theme-row">
+          {/* <div className="sidebar-theme-row">
             <ThemeToggle />
-          </div>
+          </div> */}
 
           <div className="sidebar-logout-row">
             <button
@@ -405,12 +466,8 @@ export default function Layout({ children }) {
         </div>
       </aside>
 
-      {/* ====================================================================
-          ÁREA PRINCIPAL + TOPBAR
-          ==================================================================== */}
       <main className="main">
         <header className="topbar-header">
-          {/* Buscador global izquierdo */}
           <div className="topbar-search-wrap" ref={searchWrapRef}>
             <IoSearchOutline className="topbar-search-icon" size={17} />
             <input
@@ -473,9 +530,28 @@ export default function Layout({ children }) {
               </div>
             )}
           </div>
-
-          {/* Grupo derecho: Indicador de Workspace + Notificaciones + Perfil */}
           <div className="topbar-right-group">
+            {/* Aviso si el usuario está en modo Préstamo Temporal */}
+            {currentUser?.isTemporary && currentUser?.accessExpiresAt && (
+              <button
+                type="button"
+                className="pool-status-pill"
+                style={{
+                  background: "rgba(245, 158, 11, 0.14)",
+                  borderColor: "rgba(245, 158, 11, 0.35)",
+                  color: "#f59e0b",
+                  cursor: "pointer",
+                }}
+                onClick={() => navigate("/tickets?type=EXTENSION_TEMPORAL")}
+                title="Haz clic para solicitar extensión de tu préstamo al Admin de tu Squad"
+              >
+                <span>
+                  ⏳ Préstamo vence:{" "}
+                  {new Date(currentUser.accessExpiresAt).toLocaleDateString("es-HN")}
+                </span>
+              </button>
+            )}
+
             {isPipelinesWorkspace && (
               <div className="pool-status-pill" title="Agentes conectados en Azure DevOps">
                 <span className="pool-dot" />
@@ -483,21 +559,107 @@ export default function Layout({ children }) {
               </div>
             )}
 
-            <button
-              type="button"
-              className="topbar-icon-btn"
-              onClick={() => navigate("/tickets")}
-              title={
-                isAdmin && pendingTickets > 0
-                  ? `${pendingTickets} solicitudes pendientes`
-                  : "Gestión de tickets"
-              }
-            >
-              <IoNotificationsOutline size={19} />
-              {isAdmin && pendingTickets > 0 && (
-                <span className="topbar-icon-dot">{pendingTickets}</span>
+            {/* Campana de Notificaciones + Tickets */}
+            <div style={{ position: "relative" }} ref={notifWrapRef}>
+              <button
+                type="button"
+                className="topbar-icon-btn"
+                onClick={() => setNotifOpen((prev) => !prev)}
+                title="Notificaciones y alertas"
+              >
+                <IoNotificationsOutline size={19} />
+                {(unreadNotifs + (isAnyAdmin ? pendingTickets : 0)) > 0 && (
+                  <span className="topbar-icon-dot">
+                    {unreadNotifs + (isAnyAdmin ? pendingTickets : 0)}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div
+                  className="topbar-search-dropdown"
+                  style={{
+                    right: 0,
+                    left: "auto",
+                    width: "360px",
+                    maxHeight: "420px",
+                    overflowY: "auto",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "10px 14px",
+                      borderBottom: "1px solid rgba(148,163,184,0.18)",
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.85rem" }}>Notificaciones</strong>
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllNotificationsRead}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "#3b82f6",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Marcar leídas
+                      </button>
+                    )}
+                  </div>
+
+                  {isAnyAdmin && pendingTickets > 0 && (
+                    <button
+                      type="button"
+                      className="topbar-search-item"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        navigate("/tickets");
+                      }}
+                    >
+                      <strong>🎫 {pendingTickets} ticket(s) pendientes de gestión</strong>
+                      <span>Haz clic para revisar, aprobar o escalar VB</span>
+                    </button>
+                  )}
+
+                  {notifications.length === 0 && !(isAnyAdmin && pendingTickets > 0) ? (
+                    <div
+                      style={{
+                        padding: "18px 14px",
+                        textAlign: "center",
+                        fontSize: "0.82rem",
+                        color: "#94a3b8",
+                      }}
+                    >
+                      No tienes notificaciones pendientes.
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className="topbar-search-item"
+                        onClick={() => handleNotificationClick(n)}
+                      >
+                        <strong>{n.title}</strong>
+                        <span>{n.message}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
               )}
-            </button>
+            </div>
+
+          <div className="sidebar-theme-row">
+            <ThemeToggle />
+          </div>
+          
 
             <button
               type="button"
@@ -517,8 +679,7 @@ export default function Layout({ children }) {
         <div className="main-page-content">{children}</div>
       </main>
 
-      {/* Notificación flotante cuando llega un ticket nuevo al Admin */}
-      {isAdmin && ticketToast && (
+      {isAnyAdmin && ticketToast && (
         <div className="admin-ticket-toast">
           <div className="admin-ticket-toast-header">
             <span>🔔 Nueva solicitud #{ticketToast.id}</span>
@@ -538,7 +699,7 @@ export default function Layout({ children }) {
           </div>
           <div className="admin-ticket-toast-body">
             <strong>{ticketToast.requester?.name}</strong> solicitó{" "}
-            {ticketToast.permission?.action || ticketToast.project?.name}.
+            {ticketToast.permission?.action || ticketToast.project?.name || "extensión temporal"}.
           </div>
           <div className="admin-ticket-toast-actions">
             <button

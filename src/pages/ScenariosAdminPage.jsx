@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import '../styles/ScenariosAdmin.css';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const ITEMS_PER_PAGE = 7;
 
 const formatDefLabel = (defRaw) =>
@@ -21,10 +21,20 @@ const getSubmoduleBadgeClass = (name) => {
 export default function ScenariosAdminPage() {
   const { auth } = useAuth();
   const [projectsData, setProjectsData] = useState([]);
+  const [squads, setSquads] = useState([]);
   const [scenarios, setScenarios] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  // Estados de creación de Proyecto nuevo
+  const [showNewProjectForm, setShowNewProjectForm] = useState(false);
+  const [newProject, setNewProject] = useState({
+    name: '',
+    description: '',
+    squadId: '',
+  });
+  const [creatingProject, setCreatingProject] = useState(false);
 
   // Estados de Proyecto / Módulo / Submódulo
   const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -56,16 +66,19 @@ export default function ScenariosAdminPage() {
   const refresh = useCallback(() => {
     if (!auth?.token) return;
 
-    api
-      .get('/modules', auth.token)
-      .then((data) => {
-        const list = data || [];
+    Promise.all([
+      api.get('/projects', auth.token).catch(() => api.get('/modules', auth.token)),
+      api.get('/users/org-structure', auth.token).catch(() => ({ squads: [] })),
+    ])
+      .then(([projList, orgData]) => {
+        const list = Array.isArray(projList) ? projList : [];
         setProjectsData(list);
+        setSquads(Array.isArray(orgData?.squads) ? orgData.squads : []);
         if (list.length > 0) {
           setSelectedProjectId((prev) => prev || String(list[0].id));
         }
       })
-      .catch((err) => console.error('Error cargando módulos:', err));
+      .catch((err) => console.error('Error cargando proyectos/módulos:', err));
 
     api
       .get('/modules/scenarios', auth.token)
@@ -98,6 +111,38 @@ export default function ScenariosAdminPage() {
     fetchPythonTemplates();
   }, [auth?.token, refresh]);
 
+  async function handleCreateProject(e) {
+    e.preventDefault();
+    setError('');
+    setSuccessMessage('');
+
+    if (!newProject.name.trim()) {
+      return setError('El nombre del proyecto es obligatorio.');
+    }
+
+    setCreatingProject(true);
+    try {
+      const created = await api.post(
+        '/projects',
+        {
+          name: newProject.name.trim(),
+          description: newProject.description.trim(),
+          squadId: newProject.squadId ? Number(newProject.squadId) : null,
+        },
+        auth.token
+      );
+      triggerSuccess(`¡Proyecto "${created.name}" creado correctamente!`);
+      setNewProject({ name: '', description: '', squadId: '' });
+      setShowNewProjectForm(false);
+      setSelectedProjectId(String(created.id));
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Error al crear el proyecto.');
+    } finally {
+      setCreatingProject(false);
+    }
+  }
+
   const currentProject = useMemo(
     () => projectsData.find((p) => String(p.id) === String(selectedProjectId)),
     [projectsData, selectedProjectId]
@@ -120,7 +165,6 @@ export default function ScenariosAdminPage() {
     return list;
   }, [projectsData, selectedProjectId]);
 
-  // Paginación de escenarios
   const totalPages = Math.max(1, Math.ceil(scenarios.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
@@ -309,8 +353,8 @@ export default function ScenariosAdminPage() {
       {/* Header y Alertas */}
       <div className="sa-header">
         <div>
-          <h1 className="sa-title">Catálogo de Módulos y Escenarios</h1>
-          <p className="sa-subtitle">Administra submódulos y sincroniza los escenarios</p>
+          <h1 className="sa-title">Catálogo de Proyectos, Módulos y Escenarios</h1>
+          <p className="sa-subtitle">Administra proyectos por Squad, submódulos y sincroniza los escenarios</p>
         </div>
 
         <div className="sa-alerts">
@@ -337,26 +381,106 @@ export default function ScenariosAdminPage() {
       <div className="sa-grid">
         {/* COLUMNA IZQUIERDA (Formularios) */}
         <div className="sa-scrollable-col">
-          {/* 1. Proyecto */}
+          {/* 1. Proyecto (con creación directa) */}
           <div className="sa-card">
-            <h3 className="sa-card-title">
-              <span className="sa-step-badge">1</span> Proyecto de Trabajo
-            </h3>
-            <select
-              className="sa-input"
-              value={selectedProjectId}
-              onChange={(e) => {
-                setSelectedProjectId(e.target.value);
-                setSelectedModuleId('');
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '10px',
               }}
             >
-              <option value="">Selecciona un proyecto...</option>
-              {projectsData.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              <h3 className="sa-card-title" style={{ marginBottom: 0 }}>
+                <span className="sa-step-badge">1</span> Proyecto de Trabajo
+              </h3>
+
+              <button
+                type="button"
+                className="sa-page-btn"
+                onClick={() => setShowNewProjectForm((prev) => !prev)}
+              >
+                {showNewProjectForm ? '✕ Cancelar' : '+ Nuevo Proyecto'}
+              </button>
+            </div>
+
+            {showNewProjectForm ? (
+              <form onSubmit={handleCreateProject}>
+                <div className="sa-field-group">
+                  <label className="sa-label">Nombre del proyecto *</label>
+                  <input
+                    className="sa-input"
+                    placeholder="Ej. KinPOS, Portal Adquirente..."
+                    value={newProject.name}
+                    onChange={(e) =>
+                      setNewProject({ ...newProject, name: e.target.value })
+                    }
+                    required
+                  />
+                </div>
+
+                <div className="sa-field-group">
+                  <label className="sa-label">Squad asignado (hereda acceso automático)</label>
+                  <select
+                    className="sa-input"
+                    value={newProject.squadId}
+                    onChange={(e) =>
+                      setNewProject({ ...newProject, squadId: e.target.value })
+                    }
+                  >
+                    <option value="">-- Global / Sin Squad exclusivo --</option>
+                    {squads.map((sq) => (
+                      <option key={sq.id} value={sq.id}>
+                        {sq.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sa-field-group--md">
+                  <label className="sa-label">Descripción (opcional)</label>
+                  <input
+                    className="sa-input"
+                    placeholder="Breve descripción del proyecto"
+                    value={newProject.description}
+                    onChange={(e) =>
+                      setNewProject({ ...newProject, description: e.target.value })
+                    }
+                  />
+                </div>
+
+                <button
+                  className="sa-btn-submit"
+                  type="submit"
+                  disabled={creatingProject}
+                >
+                  {creatingProject ? 'Creando...' : 'Guardar Proyecto'}
+                </button>
+              </form>
+            ) : (
+              <>
+                <select
+                  className="sa-input"
+                  value={selectedProjectId}
+                  onChange={(e) => {
+                    setSelectedProjectId(e.target.value);
+                    setSelectedModuleId('');
+                  }}
+                >
+                  <option value="">Selecciona un proyecto...</option>
+                  {projectsData.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} {p.squad?.name ? `(${p.squad.name})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {currentProject?.squad?.name && (
+                  <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '6px' }}>
+                    Squad asignado: <strong>{currentProject.squad.name}</strong> (acceso automático para sus integrantes)
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           {/* 2. Módulos y Submódulos */}
@@ -549,7 +673,6 @@ export default function ScenariosAdminPage() {
             ) : (
               paginatedScenarios.map((s) => (
                 <div key={s.id} className="sa-table-grid sa-table-row">
-                  {/* Módulo -> Submódulo */}
                   <div className="sa-badges">
                     <span className="sa-badge sa-badge--module">
                       <span className="sa-badge-dot" />
@@ -561,17 +684,13 @@ export default function ScenariosAdminPage() {
                     </span>
                   </div>
 
-                  {/* Nombre del escenario */}
                   <div className="sa-scenario-name">{s.name}</div>
-
-                  {/* Ruta / Tag */}
                   <div className="sa-scenario-path">{s.specPathOrTag || '—'}</div>
                 </div>
               ))
             )}
           </div>
 
-          {/* Footer con Paginación y Estado */}
           <div className="sa-table-footer">
             <span className="sa-footer-count">
               {scenarios.length === 0
