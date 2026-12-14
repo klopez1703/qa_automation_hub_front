@@ -10,6 +10,29 @@ import '../styles/UsersAdmin.css';
 
 const ITEMS_PER_PAGE = 6;
 
+const STANDARD_ROLES_CATALOG = [
+  {
+    name: 'ADMIN',
+    label: 'Super Admin (ADMIN)',
+    desc: 'Acceso global a todos los Squads, proyectos y Visto Bueno (VB) de tickets.',
+  },
+  {
+    name: 'ADMIN_SQUAD',
+    label: 'Admin de Squad (Chapter Member)',
+    desc: 'Administra usuarios, préstamos, historial y tickets de su Squad asignado.',
+  },
+  {
+    name: 'QA_AUTOMATIZADOR',
+    label: 'QA Automatizador',
+    desc: 'Ejecuta suites automatizadas, gestiona dispositivos y genera matrices .xlsx.',
+  },
+  {
+    name: 'QA_FUNCIONAL',
+    label: 'QA Funcional',
+    desc: 'Ejecuta pruebas funcionales y gestiona matrices en los proyectos de su Squad.',
+  },
+];
+
 const getInitials = (name, fallback = 'QA') => {
   if (!name || !name.trim()) return fallback;
   const parts = name.trim().split(/\s+/);
@@ -19,7 +42,7 @@ const getInitials = (name, fallback = 'QA') => {
 
 const getRoleVariant = (roleName) => {
   const upper = (roleName || '').toUpperCase();
-  if (upper === 'ADMIN') return 'admin';
+  if (upper === 'ADMIN' || upper === 'ADMIN_SQUAD') return 'admin';
   if (upper.includes('AUTOMATIZADOR')) return 'automator';
   return 'manual';
 };
@@ -32,6 +55,13 @@ const getRoleIcon = (variant) => {
 
 export default function UsersAdminPage() {
   const { auth } = useAuth();
+  const currentUser = auth?.user || {};
+  const currentRole = (
+    typeof currentUser.role === 'object' ? currentUser.role?.name : currentUser.role || ''
+  ).toUpperCase();
+  const isSuperAdmin = currentRole === 'ADMIN';
+  const isSquadAdmin = currentRole === 'ADMIN_SQUAD';
+
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [qaHeadName, setQaHeadName] = useState('');
@@ -49,7 +79,7 @@ export default function UsersAdminPage() {
   const [roleFilter, setRoleFilter] = useState('TODOS');
   const [statusFilter, setStatusFilter] = useState('TODOS');
 
-  // Modal Crear / Editar Usuario (cascada Chapter Member -> Squad -> Rol)
+  // Modal Crear / Editar Usuario (incluye modo Préstamo Temporal)
   const [formModal, setFormModal] = useState({ open: false, mode: 'create', userId: null });
   const [form, setForm] = useState({
     name: '',
@@ -58,11 +88,35 @@ export default function UsersAdminPage() {
     chapterMemberId: '',
     squadId: '',
     roleId: '',
+    isTemporary: false,
+    accessExpiresAt: '',
   });
   const [submitting, setSubmitting] = useState(false);
 
-  // Modales auxiliares: Chapter Member, Squad y Rol
-  const [chapterModal, setChapterModal] = useState({ open: false, name: '', email: '', loading: false });
+  // Modal Extender Préstamo / Hacer Permanente
+  const [tempModal, setTempModal] = useState({
+    open: false,
+    user: null,
+    accessExpiresAt: '',
+    loading: false,
+  });
+
+  // Modal Delegar Segundo Mando
+  const [delegateModal, setDelegateModal] = useState({
+    open: false,
+    delegateUserId: '',
+    delegateUntil: '',
+    loading: false,
+  });
+
+  // Modales auxiliares: Chapter Member (crea cuenta ADMIN_SQUAD), Squad y Rol (solo Super Admin)
+  const [chapterModal, setChapterModal] = useState({
+    open: false,
+    name: '',
+    email: '',
+    password: '',
+    loading: false,
+  });
   const [squadModal, setSquadModal] = useState({
     open: false,
     name: '',
@@ -70,7 +124,13 @@ export default function UsersAdminPage() {
     chapterMemberId: '',
     loading: false,
   });
-  const [roleModal, setRoleModal] = useState({ open: false, name: '', loading: false });
+  const [roleModal, setRoleModal] = useState({
+    open: false,
+    selectedStandardRoles: [],
+    customToggle: false,
+    customName: '',
+    loading: false,
+  });
 
   // Modal Perfil del Ejecutador
   const [profileUserId, setProfileUserId] = useState(null);
@@ -78,7 +138,7 @@ export default function UsersAdminPage() {
   const [resetModal, setResetModal] = useState({
     open: false,
     user: null,
-    mode: "MANUAL", // "MANUAL" | "EMAIL"
+    mode: "MANUAL",
     newPassword: "",
     showPassword: false,
     mustChangePassword: false,
@@ -99,7 +159,6 @@ export default function UsersAdminPage() {
     }));
   }
 
-  // Modal Confirmar Eliminación
   const [deleteModal, setDeleteModal] = useState({
     open: false,
     user: null,
@@ -108,7 +167,7 @@ export default function UsersAdminPage() {
 
   const triggerSuccess = (msg) => {
     setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(''), 5000);
+    setTimeout(() => setSuccessMessage(''), 6000);
   };
 
   async function apiRequest(method, path, body) {
@@ -150,15 +209,25 @@ export default function UsersAdminPage() {
       })),
     ])
       .then(([usersData, rolesData, orgData]) => {
-        setUsers(Array.isArray(usersData) ? usersData : []);
+        const allUsers = Array.isArray(usersData) ? usersData : [];
+        const scopedUsers =
+          isSquadAdmin && currentUser.squadId
+            ? allUsers.filter((u) => Number(u.squadId) === Number(currentUser.squadId))
+            : allUsers;
+
+        setUsers(scopedUsers);
         setRoles(Array.isArray(rolesData) ? rolesData : []);
-        setQaHeadName(orgData?.qaHeadName || '');
+        setQaHeadName(orgData?.qaHeadName || 'Joseph');
         setChapterMembers(Array.isArray(orgData?.chapterMembers) ? orgData.chapterMembers : []);
         setSquads(Array.isArray(orgData?.squads) ? orgData.squads : []);
+
+        if (isSquadAdmin && currentUser.squadId) {
+          setSquadFilter(String(currentUser.squadId));
+        }
       })
       .catch((err) => setError(err.message || 'Error al cargar datos'))
       .finally(() => setLoading(false));
-  }, [auth?.token]);
+  }, [auth?.token, isSquadAdmin, currentUser.squadId]);
 
   useEffect(() => {
     refresh();
@@ -167,6 +236,20 @@ export default function UsersAdminPage() {
   useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, chapterFilter, squadFilter, roleFilter, statusFilter]);
+
+  const mySquadObj = useMemo(
+    () => squads.find((s) => Number(s.id) === Number(currentUser.squadId)),
+    [squads, currentUser.squadId]
+  );
+
+  // Super Admin puede elegir cualquier rol; ADMIN_SQUAD puede elegir todos excepto ADMIN
+  const assignableRoles = useMemo(() => {
+    if (isSuperAdmin) return roles;
+    if (isSquadAdmin) {
+      return roles.filter((r) => (r.name || '').toUpperCase() !== 'ADMIN');
+    }
+    return [];
+  }, [roles, isSuperAdmin, isSquadAdmin]);
 
   const formAvailableSquads = useMemo(
     () =>
@@ -186,25 +269,32 @@ export default function UsersAdminPage() {
 
   function openCreateModal() {
     setError('');
-    const defaultChapterId =
-      chapterFilter !== 'TODOS'
-        ? String(chapterFilter)
-        : chapterMembers[0]?.id
-        ? String(chapterMembers[0].id)
-        : '';
+    const lockedSquad = isSquadAdmin && mySquadObj ? mySquadObj : null;
+
+    const defaultChapterId = lockedSquad?.chapterMemberId
+      ? String(lockedSquad.chapterMemberId)
+      : chapterFilter !== 'TODOS'
+      ? String(chapterFilter)
+      : chapterMembers[0]?.id
+      ? String(chapterMembers[0].id)
+      : '';
 
     const squadsForDefaultChapter = defaultChapterId
       ? squads.filter((s) => Number(s.chapterMemberId) === Number(defaultChapterId))
       : [];
 
-    const defaultSquadId =
-      squadFilter !== 'TODOS'
-        ? String(squadFilter)
-        : squadsForDefaultChapter[0]?.id
-        ? String(squadsForDefaultChapter[0].id)
-        : '';
+    const defaultSquadId = lockedSquad
+      ? String(lockedSquad.id)
+      : squadFilter !== 'TODOS'
+      ? String(squadFilter)
+      : squadsForDefaultChapter[0]?.id
+      ? String(squadsForDefaultChapter[0].id)
+      : '';
 
-    const defaultQaRole = roles.find((r) => r.name !== 'ADMIN') || roles[0];
+    const defaultRole =
+      assignableRoles.find(
+        (r) => !['ADMIN', 'ADMIN_SQUAD'].includes(r.name.toUpperCase())
+      ) || assignableRoles[0];
 
     setForm({
       name: '',
@@ -212,7 +302,9 @@ export default function UsersAdminPage() {
       password: '',
       chapterMemberId: defaultChapterId,
       squadId: defaultSquadId,
-      roleId: defaultQaRole ? String(defaultQaRole.id) : '2',
+      roleId: defaultRole ? String(defaultRole.id) : '',
+      isTemporary: false,
+      accessExpiresAt: '',
     });
     setFormModal({ open: true, mode: 'create', userId: null });
   }
@@ -225,7 +317,11 @@ export default function UsersAdminPage() {
       password: '',
       chapterMemberId: user.chapterMemberId ? String(user.chapterMemberId) : '',
       squadId: user.squadId ? String(user.squadId) : '',
-      roleId: user.roleId ? String(user.roleId) : '2',
+      roleId: user.roleId ? String(user.roleId) : '',
+      isTemporary: Boolean(user.isTemporary),
+      accessExpiresAt: user.accessExpiresAt
+        ? new Date(user.accessExpiresAt).toISOString().slice(0, 16)
+        : '',
     });
     setFormModal({ open: true, mode: 'edit', userId: user.id });
   }
@@ -251,19 +347,30 @@ export default function UsersAdminPage() {
       return;
     }
 
+    if (form.isTemporary && !form.accessExpiresAt) {
+      setError('Debes indicar la fecha y hora de vencimiento para el usuario temporal (préstamo).');
+      return;
+    }
+
     setSubmitting(true);
     const payload = {
       name: form.name,
       email: form.email,
       squadId: Number(form.squadId),
       roleId: Number(form.roleId),
+      isTemporary: Boolean(form.isTemporary),
+      accessExpiresAt: form.isTemporary ? new Date(form.accessExpiresAt).toISOString() : null,
       ...(formModal.mode === 'create' ? { password: form.password } : {}),
     };
 
     try {
       if (formModal.mode === 'create') {
         await api.post('/users', payload, auth.token);
-        triggerSuccess('¡Usuario registrado y asignado al Squad!');
+        triggerSuccess(
+          form.isTemporary
+            ? '¡Usuario de préstamo registrado con fecha de expiración!'
+            : '¡Usuario registrado y asignado al Squad!'
+        );
       } else {
         await apiRequest('PUT', `/users/${formModal.userId}`, payload);
         triggerSuccess('¡Usuario actualizado correctamente!');
@@ -277,14 +384,99 @@ export default function UsersAdminPage() {
     }
   }
 
+  async function handleExtendOrMakePermanent(makePermanent) {
+    if (!tempModal.user) return;
+    if (!makePermanent && !tempModal.accessExpiresAt) {
+      setError('Selecciona la nueva fecha y hora de vencimiento.');
+      return;
+    }
+
+    setTempModal((prev) => ({ ...prev, loading: true }));
+    try {
+      await apiRequest('PATCH', `/squad-governance/users/${tempModal.user.id}/access-type`, {
+        makePermanent,
+        accessExpiresAt: makePermanent ? null : new Date(tempModal.accessExpiresAt).toISOString(),
+      });
+      triggerSuccess(
+        makePermanent
+          ? `${tempModal.user.name} ahora tiene acceso permanente en el Squad.`
+          : `Préstamo de ${tempModal.user.name} extendido correctamente.`
+      );
+      setTempModal({ open: false, user: null, accessExpiresAt: '', loading: false });
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Error actualizando el acceso temporal.');
+      setTempModal((prev) => ({ ...prev, loading: false }));
+    }
+  }
+
+  async function handleSaveDelegation(e) {
+    e.preventDefault();
+    const targetSquadId = mySquadObj?.id || Number(squadFilter);
+    if (!targetSquadId) return;
+
+    if (delegateModal.delegateUserId && !delegateModal.delegateUntil) {
+      setError('Indica hasta qué fecha y hora estará activo el Segundo Mando.');
+      return;
+    }
+
+    setDelegateModal((prev) => ({ ...prev, loading: true }));
+    try {
+      await apiRequest('POST', `/squad-governance/users/squads/${targetSquadId}/delegate`, {
+        delegateUserId: delegateModal.delegateUserId ? Number(delegateModal.delegateUserId) : null,
+        delegateUntil: delegateModal.delegateUntil
+          ? new Date(delegateModal.delegateUntil).toISOString()
+          : null,
+      });
+      triggerSuccess(
+        delegateModal.delegateUserId
+          ? 'Segundo Mando temporal asignado en el Squad.'
+          : 'Delegación de Segundo Mando revocada.'
+      );
+      setDelegateModal({ open: false, delegateUserId: '', delegateUntil: '', loading: false });
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Error al delegar mando del Squad.');
+      setDelegateModal((prev) => ({ ...prev, loading: false }));
+    }
+  }
+
   async function handleCreateRole(e) {
     e.preventDefault();
     setError('');
+
+    const rolesToCreate = roleModal.customToggle
+      ? roleModal.customName.trim()
+        ? [roleModal.customName.trim().toUpperCase().replace(/\s+/g, '_')]
+        : []
+      : roleModal.selectedStandardRoles;
+
+    if (rolesToCreate.length === 0) {
+      setError(
+        roleModal.customToggle
+          ? 'Escribe el nombre del rol personalizado.'
+          : 'Selecciona al menos un rol disponible para crear.'
+      );
+      return;
+    }
+
     setRoleModal((prev) => ({ ...prev, loading: true }));
     try {
-      const created = await api.post('/users/roles', { name: roleModal.name }, auth.token);
-      setRoleModal({ open: false, name: '', loading: false });
-      triggerSuccess(`Rol "${formatRoleLabel(created.name)}" agregado.`);
+      for (const rName of rolesToCreate) {
+        await api.post('/users/roles', { name: rName }, auth.token);
+      }
+      setRoleModal({
+        open: false,
+        selectedStandardRoles: [],
+        customToggle: false,
+        customName: '',
+        loading: false,
+      });
+      triggerSuccess(
+        rolesToCreate.length === 1
+          ? `Rol "${formatRoleLabel(rolesToCreate[0])}" creado correctamente.`
+          : `${rolesToCreate.length} roles creados correctamente.`
+      );
       refresh();
     } catch (err) {
       setError(err.message || 'Error al crear rol');
@@ -295,15 +487,29 @@ export default function UsersAdminPage() {
   async function handleCreateChapterMember(e) {
     e.preventDefault();
     setError('');
+    if (!chapterModal.email.trim()) {
+      setError('El correo es obligatorio para que el Chapter Member inicie sesión con rol ADMIN_SQUAD.');
+      return;
+    }
+
     setChapterModal((prev) => ({ ...prev, loading: true }));
     try {
       const created = await api.post(
         '/users/chapter-members',
-        { name: chapterModal.name, email: chapterModal.email, qaHeadName },
+        {
+          name: chapterModal.name,
+          email: chapterModal.email,
+          password: chapterModal.password,
+          qaHeadName,
+        },
         auth.token
       );
-      setChapterModal({ open: false, name: '', email: '', loading: false });
-      triggerSuccess(`Chapter Member "${created.name}" registrado bajo ${qaHeadName}.`);
+      setChapterModal({ open: false, name: '', email: '', password: '', loading: false });
+      triggerSuccess(
+        created.tempPassword
+          ? `Chapter Member "${created.name}" creado con rol ADMIN_SQUAD. Contraseña temporal: ${created.tempPassword}`
+          : `Chapter Member "${created.name}" creado con rol ADMIN_SQUAD.`
+      );
       refresh();
     } catch (err) {
       setError(err.message || 'Error al crear Chapter Member');
@@ -394,7 +600,6 @@ export default function UsersAdminPage() {
       return;
     }
 
-    // Modo EMAIL: Flujo original de contraseña temporal por correo
     setResetModal((prev) => ({
       ...prev,
       loading: true,
@@ -452,25 +657,16 @@ export default function UsersAdminPage() {
     }
   }
 
-  // Contadores
   const totalUsers = users.length;
   const countActivos = users.filter((u) => u.active !== false).length;
   const countInactivos = users.filter((u) => u.active === false).length;
-  const countAutomatizadores = users.filter((u) =>
-    (u.role || '').toUpperCase().includes('AUTOMATIZADOR')
-  ).length;
-
-  const selectedChapterObj =
-    chapterFilter !== 'TODOS'
-      ? chapterMembers.find((c) => Number(c.id) === Number(chapterFilter))
-      : null;
+  const countTemporales = users.filter((u) => u.isTemporary).length;
 
   const selectedSquadObj =
     squadFilter !== 'TODOS'
       ? squads.find((s) => Number(s.id) === Number(squadFilter))
       : null;
 
-  // Datos en vivo para vistas previas dentro de los modales
   const formSelectedRole = roles.find((r) => Number(r.id) === Number(form.roleId));
   const formRoleVariant = getRoleVariant(formSelectedRole?.name);
   const formSelectedChapter = chapterMembers.find(
@@ -478,11 +674,6 @@ export default function UsersAdminPage() {
   );
   const formSelectedSquad = squads.find((s) => Number(s.id) === Number(form.squadId));
 
-  const squadModalSelectedChapter = chapterMembers.find(
-    (c) => Number(c.id) === Number(squadModal.chapterMemberId)
-  );
-
-  // Filtrado combinado
   const filteredUsers = useMemo(
     () =>
       users.filter((u) => {
@@ -509,29 +700,41 @@ export default function UsersAdminPage() {
         const isActive = u.active !== false;
         if (statusFilter === 'ACTIVOS' && !isActive) return false;
         if (statusFilter === 'INACTIVOS' && isActive) return false;
+        if (statusFilter === 'PRESTAMO' && !u.isTemporary) return false;
 
         return true;
       }),
     [users, searchTerm, chapterFilter, squadFilter, roleFilter, statusFilter]
   );
 
-  // Paginación
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
   const paginatedUsers = filteredUsers.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
+  const activeSquadForDelegation = mySquadObj || selectedSquadObj;
+  const activeDelegateUser =
+    activeSquadForDelegation?.delegateUserId &&
+    activeSquadForDelegation?.delegateUntil &&
+    new Date(activeSquadForDelegation.delegateUntil) > new Date()
+      ? users.find((u) => Number(u.id) === Number(activeSquadForDelegation.delegateUserId))
+      : null;
+
   const kpiCards = [
     {
       id: 'JEFE',
-      label: 'Jefe de QA (Chapter Lead)',
-      value: qaHeadName,
-      sub: `${chapterMembers.length} Chapter Members · ${squads.length} Squads`,
+      label: isSquadAdmin ? 'Squad Administrado' : 'Jefe de QA (Chapter Lead)',
+      value: isSquadAdmin ? mySquadObj?.name || 'Mi Squad' : qaHeadName,
+      sub: isSquadAdmin
+        ? `Chapter: ${mySquadObj?.chapterMember?.name || 'Asignado'}`
+        : `${chapterMembers.length} Chapter Members · ${squads.length} Squads`,
       theme: 'amber',
       isSelected: false,
       onClick: () => {
-        setChapterFilter('TODOS');
-        setSquadFilter('TODOS');
+        if (!isSquadAdmin) {
+          setChapterFilter('TODOS');
+          setSquadFilter('TODOS');
+        }
       },
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -543,7 +746,7 @@ export default function UsersAdminPage() {
       id: 'TOTAL',
       label: 'Ejecutadores QA',
       value: totalUsers,
-      sub: `${countAutomatizadores} Automatizadores · ${totalUsers - countAutomatizadores} Otros roles`,
+      sub: `${countTemporales} en préstamo temporal`,
       theme: 'blue',
       isSelected: statusFilter === 'TODOS' && roleFilter === 'TODOS',
       onClick: () => {
@@ -576,19 +779,17 @@ export default function UsersAdminPage() {
       ),
     },
     {
-      id: 'INACTIVOS',
-      label: 'Usuarios Inactivos',
-      value: countInactivos,
-      sub: 'Cuentas desactivadas',
+      id: 'PRESTAMO',
+      label: 'En Préstamo (Temporal)',
+      value: countTemporales,
+      sub: `${countInactivos} inactivos / vencidos`,
       theme: 'red',
-      isSelected: statusFilter === 'INACTIVOS',
-      onClick: () => setStatusFilter((prev) => (prev === 'INACTIVOS' ? 'TODOS' : 'INACTIVOS')),
+      isSelected: statusFilter === 'PRESTAMO',
+      onClick: () => setStatusFilter((prev) => (prev === 'PRESTAMO' ? 'TODOS' : 'PRESTAMO')),
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <line x1="17" y1="8" x2="22" y2="13" />
-          <line x1="22" y1="8" x2="17" y2="13" />
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
         </svg>
       ),
     },
@@ -599,9 +800,15 @@ export default function UsersAdminPage() {
       {/* Header */}
       <div className="ua-header">
         <div>
-          <h1 className="ua-title">Usuarios, Chapter Members y Squads</h1>
+          <h1 className="ua-title">
+            {isSquadAdmin
+              ? `Administración de Squad: ${mySquadObj?.name || ''}`
+              : 'Usuarios, Chapter Members y Squads'}
+          </h1>
           <p className="ua-subtitle">
-            Jerarquía QA: <strong>{qaHeadName}</strong> (Jefe de QA) → Chapter Member → Squad → Rol.
+            {isSquadAdmin
+              ? 'Gestiona integrantes, roles operativos, préstamos y segundo mando de tu Squad.'
+              : `Jerarquía QA: ${qaHeadName} (Jefe de QA) → Chapter Member → Squad → Rol.`}
           </p>
         </div>
 
@@ -620,47 +827,102 @@ export default function UsersAdminPage() {
             </div>
           )}
 
-          <button
-            type="button"
-            className="ua-top-btn ua-top-btn--role"
-            onClick={() => setRoleModal({ open: true, name: '', loading: false })}
-          >
-            + Rol
-          </button>
+          {activeSquadForDelegation && (
+            <button
+              type="button"
+              className="ua-top-btn ua-top-btn--chapter"
+              onClick={() =>
+                setDelegateModal({
+                  open: true,
+                  delegateUserId: activeSquadForDelegation.delegateUserId
+                    ? String(activeSquadForDelegation.delegateUserId)
+                    : '',
+                  delegateUntil: activeSquadForDelegation.delegateUntil
+                    ? new Date(activeSquadForDelegation.delegateUntil).toISOString().slice(0, 16)
+                    : '',
+                  loading: false,
+                })
+              }
+            >
+              🛡️ Segundo Mando
+            </button>
+          )}
 
-          <button
-            type="button"
-            className="ua-top-btn ua-top-btn--chapter"
-            onClick={() => setChapterModal({ open: true, name: '', email: '', loading: false })}
-          >
-            + Chapter Member
-          </button>
+          {/* Solo Super Admin puede crear Roles, Chapter Members y Squads */}
+          {isSuperAdmin && (
+            <>
+              <button
+                type="button"
+                className="ua-top-btn ua-top-btn--role"
+                onClick={() =>
+                  setRoleModal({
+                    open: true,
+                    selectedStandardRoles: [],
+                    customToggle: false,
+                    customName: '',
+                    loading: false,
+                  })
+                }
+              >
+                + Rol
+              </button>
 
-          <button
-            type="button"
-            className="ua-top-btn ua-top-btn--squad"
-            onClick={() =>
-              setSquadModal({
-                open: true,
-                name: '',
-                description: '',
-                chapterMemberId: chapterMembers[0]?.id ? String(chapterMembers[0].id) : '',
-                loading: false,
-              })
-            }
-          >
-            + Nuevo Squad
-          </button>
+              <button
+                type="button"
+                className="ua-top-btn ua-top-btn--chapter"
+                onClick={() =>
+                  setChapterModal({ open: true, name: '', email: '', password: '', loading: false })
+                }
+              >
+                + Chapter Member
+              </button>
 
-          <button
-            type="button"
-            className="ua-top-btn--primary"
-            onClick={openCreateModal}
-          >
-            <span className="ua-top-btn-plus">+</span> Nuevo Usuario
-          </button>
+              <button
+                type="button"
+                className="ua-top-btn ua-top-btn--squad"
+                onClick={() =>
+                  setSquadModal({
+                    open: true,
+                    name: '',
+                    description: '',
+                    chapterMemberId: chapterMembers[0]?.id ? String(chapterMembers[0].id) : '',
+                    loading: false,
+                  })
+                }
+              >
+                + Nuevo Squad
+              </button>
+            </>
+          )}
+
+          {(isSuperAdmin || isSquadAdmin) && (
+            <button
+              type="button"
+              className="ua-top-btn--primary"
+              onClick={openCreateModal}
+            >
+              <span className="ua-top-btn-plus">+</span> Nuevo Usuario / Préstamo
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Aviso de Segundo Mando activo en el Squad */}
+      {activeDelegateUser && (
+        <div className="ua-hierarchy-banner" style={{ marginBottom: '14px' }}>
+          <div className="ua-hierarchy-chain">
+            <div>
+              <div className="ua-hierarchy-tag ua-hierarchy-tag--blue">
+                Segundo Mando Activo (Delegación Temporal)
+              </div>
+              <div className="ua-hierarchy-val ua-hierarchy-val--blue">
+                {activeDelegateUser.name} · Facultades de Admin Squad hasta{' '}
+                {new Date(activeSquadForDelegation.delegateUntil).toLocaleString('es-HN')}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 4 Cards de Resumen */}
       <div className="ua-kpi-grid">
@@ -707,38 +969,42 @@ export default function UsersAdminPage() {
         </div>
 
         <div className="ua-filters-group">
-          <select
-            className={`ua-input ua-filter-select ua-filter-select--chapter input-focus ${
-              chapterFilter !== 'TODOS' ? 'ua-filter-select--chapter-active' : ''
-            }`}
-            value={chapterFilter}
-            onChange={(e) => {
-              setChapterFilter(e.target.value);
-              setSquadFilter('TODOS');
-            }}
-          >
-            <option value="TODOS">Todos los Chapter ({chapterMembers.length})</option>
-            {chapterMembers.map((cm) => (
-              <option key={cm.id} value={cm.id}>
-                Chapter: {cm.name} ({cm.squads?.length || 0} squads)
-              </option>
-            ))}
-          </select>
+          {isSuperAdmin && (
+            <>
+              <select
+                className={`ua-input ua-filter-select ua-filter-select--chapter input-focus ${
+                  chapterFilter !== 'TODOS' ? 'ua-filter-select--chapter-active' : ''
+                }`}
+                value={chapterFilter}
+                onChange={(e) => {
+                  setChapterFilter(e.target.value);
+                  setSquadFilter('TODOS');
+                }}
+              >
+                <option value="TODOS">Todos los Chapter ({chapterMembers.length})</option>
+                {chapterMembers.map((cm) => (
+                  <option key={cm.id} value={cm.id}>
+                    Chapter: {cm.name} ({cm.squads?.length || 0} squads)
+                  </option>
+                ))}
+              </select>
 
-          <select
-            className={`ua-input ua-filter-select ua-filter-select--squad input-focus ${
-              squadFilter !== 'TODOS' ? 'ua-filter-select--squad-active' : ''
-            }`}
-            value={squadFilter}
-            onChange={(e) => setSquadFilter(e.target.value)}
-          >
-            <option value="TODOS">Todos los Squads ({filterAvailableSquads.length})</option>
-            {filterAvailableSquads.map((sq) => (
-              <option key={sq.id} value={sq.id}>
-                Squad: {sq.name} ({sq.users?.length || 0})
-              </option>
-            ))}
-          </select>
+              <select
+                className={`ua-input ua-filter-select ua-filter-select--squad input-focus ${
+                  squadFilter !== 'TODOS' ? 'ua-filter-select--squad-active' : ''
+                }`}
+                value={squadFilter}
+                onChange={(e) => setSquadFilter(e.target.value)}
+              >
+                <option value="TODOS">Todos los Squads ({filterAvailableSquads.length})</option>
+                {filterAvailableSquads.map((sq) => (
+                  <option key={sq.id} value={sq.id}>
+                    Squad: {sq.name} ({sq.users?.length || 0})
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
 
           <select
             className="ua-input ua-filter-select ua-filter-select--role input-focus"
@@ -760,67 +1026,11 @@ export default function UsersAdminPage() {
           >
             <option value="TODOS">Todos ({totalUsers})</option>
             <option value="ACTIVOS">Activos ({countActivos})</option>
+            <option value="PRESTAMO">En Préstamo ({countTemporales})</option>
             <option value="INACTIVOS">Inactivos ({countInactivos})</option>
           </select>
         </div>
       </div>
-
-      {/* Banner Jerárquico Dinámico */}
-      {(selectedChapterObj || selectedSquadObj) && (
-        <div className="ua-hierarchy-banner">
-          <div className="ua-hierarchy-chain">
-            <div>
-              <div className="ua-hierarchy-tag ua-hierarchy-tag--amber">Jefe de QA</div>
-              <div className="ua-hierarchy-val ua-hierarchy-val--slate">{qaHeadName}</div>
-            </div>
-
-            <span className="ua-hierarchy-arrow">→</span>
-
-            <div>
-              <div className="ua-hierarchy-tag ua-hierarchy-tag--blue">
-                Chapter Member (Coordinador)
-              </div>
-              <div className="ua-hierarchy-val ua-hierarchy-val--blue">
-                {selectedSquadObj?.chapterMember?.name || selectedChapterObj?.name || 'Sin asignar'}
-              </div>
-            </div>
-
-            {selectedSquadObj && (
-              <>
-                <span className="ua-hierarchy-arrow">→</span>
-                <div>
-                  <div className="ua-hierarchy-tag ua-hierarchy-tag--green">
-                    Squad Seleccionado
-                  </div>
-                  <div className="ua-hierarchy-val ua-hierarchy-val--green">
-                    {selectedSquadObj.name}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {selectedChapterObj && !selectedSquadObj && (
-            <div>
-              <div className="ua-chapter-squads-label">
-                Squads a cargo de {selectedChapterObj.name}:
-              </div>
-              <div className="ua-chapter-squads-list">
-                {(selectedChapterObj.squads || []).map((sq) => (
-                  <button
-                    key={sq.id}
-                    type="button"
-                    className="ua-squad-pill-btn"
-                    onClick={() => setSquadFilter(String(sq.id))}
-                  >
-                    {sq.name} ({sq.users?.length || 0})
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Paginación Superior */}
       <div className="ua-pagination-bar">
@@ -860,7 +1070,7 @@ export default function UsersAdminPage() {
           <span>Correo</span>
           <span>Chapter Member / Squad</span>
           <span>Rol</span>
-          <span>Estado</span>
+          <span>Tipo / Estado</span>
           <span className="ua-th-right">Acciones</span>
         </div>
 
@@ -882,7 +1092,6 @@ export default function UsersAdminPage() {
                   isActive ? '' : 'user-item-card--inactive'
                 }`}
               >
-                {/* Nombre + Avatar */}
                 <div
                   className="ua-user-cell"
                   onClick={() => setProfileUserId(u.id)}
@@ -899,10 +1108,8 @@ export default function UsersAdminPage() {
                   </div>
                 </div>
 
-                {/* Correo */}
                 <div className="ua-email-cell">{u.email}</div>
 
-                {/* Chapter Member y Squad */}
                 <div className="ua-org-cell">
                   {u.squadName ? (
                     <div>
@@ -916,15 +1123,13 @@ export default function UsersAdminPage() {
                   )}
                 </div>
 
-                {/* Rol */}
                 <div>
                   <span className={`ua-role-badge ua-role-badge--${roleVariant}`}>
                     {getRoleIcon(roleVariant)} {formatRoleLabel(u.role)}
                   </span>
                 </div>
 
-                {/* Estado */}
-                <div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <span
                     className={`ua-status-badge ${
                       isActive ? 'ua-status-badge--active' : 'ua-status-badge--inactive'
@@ -933,10 +1138,48 @@ export default function UsersAdminPage() {
                     <span className="ua-status-dot" />
                     {isActive ? 'Activo' : 'Inactivo'}
                   </span>
+
+                  {u.isTemporary ? (
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        color: '#d97706',
+                        fontWeight: 600,
+                      }}
+                    >
+                      ⏳ Préstamo:{' '}
+                      {u.accessExpiresAt
+                        ? new Date(u.accessExpiresAt).toLocaleDateString('es-HN')
+                        : 'Temporal'}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                      Permanente
+                    </span>
+                  )}
                 </div>
 
-                {/* Acciones */}
                 <div className="ua-actions-cell">
+                  {u.isTemporary && (
+                    <button
+                      type="button"
+                      className="action-icon-btn action-icon-btn--activate"
+                      title="Extender préstamo o hacer permanente"
+                      onClick={() =>
+                        setTempModal({
+                          open: true,
+                          user: u,
+                          accessExpiresAt: u.accessExpiresAt
+                            ? new Date(u.accessExpiresAt).toISOString().slice(0, 16)
+                            : '',
+                          loading: false,
+                        })
+                      }
+                    >
+                      ⏳
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="action-icon-btn action-icon-btn--view"
@@ -952,7 +1195,7 @@ export default function UsersAdminPage() {
                   <button
                     type="button"
                     className="action-icon-btn action-icon-btn--edit"
-                    title="Editar usuario, Chapter, Squad y Rol"
+                    title="Editar usuario, Squad y Rol"
                     onClick={() => openEditModal(u)}
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1015,7 +1258,6 @@ export default function UsersAdminPage() {
         )}
       </div>
 
-      {/* MODAL: Perfil del Ejecutador */}
       <ExecutorProfileModal
         userId={profileUserId}
         token={auth?.token}
@@ -1023,16 +1265,13 @@ export default function UsersAdminPage() {
         onSelectUser={(id) => setProfileUserId(id)}
       />
 
-      {/* ==========================================================================
-          MODAL 1: Crear / Editar Ejecutador QA
-          ========================================================================== */}
+      {/* MODAL 1: Crear / Editar Ejecutador QA (con opción Préstamo Temporal) */}
       {formModal.open && (
         <div
           className="ua-modal-overlay"
           onClick={() => setFormModal({ open: false, mode: 'create', userId: null })}
         >
           <div className="ua-modal-card ua-modal-card--user" onClick={(e) => e.stopPropagation()}>
-            {/* Cabecera Oscura */}
             <div className="ua-modal-dark-header ua-modal-dark-header--lg">
               <div className="ua-modal-hero ua-modal-hero--lg">
                 <div
@@ -1051,7 +1290,7 @@ export default function UsersAdminPage() {
                         : 'Editar ejecutador QA'}
                     </h3>
                     <span className="ua-modal-pill ua-modal-pill--green">
-                      ● {formModal.mode === 'create' ? 'Nuevo Usuario' : 'Editando perfil'}
+                      ● {form.isTemporary ? 'Préstamo Temporal' : 'Permanente'}
                     </span>
                   </div>
 
@@ -1062,7 +1301,7 @@ export default function UsersAdminPage() {
                   <div className="ua-modal-badge-wrap--lg">
                     <span className={`ua-modal-hero-badge ua-modal-hero-badge--${formRoleVariant}`}>
                       {getRoleIcon(formRoleVariant)}{' '}
-                      {formatRoleLabel(formSelectedRole?.name || 'QA_MANUAL')}
+                      {formatRoleLabel(formSelectedRole?.name || 'QA_FUNCIONAL')}
                     </span>
                   </div>
                 </div>
@@ -1077,7 +1316,6 @@ export default function UsersAdminPage() {
               </button>
             </div>
 
-            {/* Cuerpo del Formulario */}
             <form className="ua-modal-body--lg" onSubmit={handleFormSubmit}>
               <div className="ua-field">
                 <label className="ua-label">Nombre completo *</label>
@@ -1118,11 +1356,50 @@ export default function UsersAdminPage() {
                 )}
               </div>
 
-              {/* Caja Estructura Organizacional QA */}
+              {/* Bloque de Acceso Temporal (Préstamo de otro Squad) */}
+              <div className="ua-org-box" style={{ marginBottom: '12px' }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontWeight: 600,
+                    fontSize: '0.88rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.isTemporary}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        isTemporary: e.target.checked,
+                        accessExpiresAt: e.target.checked ? form.accessExpiresAt : '',
+                      })
+                    }
+                  />
+                  ⏳ Usuario temporal (Préstamo al Squad por tiempo limitado)
+                </label>
+
+                {form.isTemporary && (
+                  <div style={{ marginTop: '10px' }}>
+                    <label className="ua-label">Fecha y hora de vencimiento del préstamo *</label>
+                    <input
+                      type="datetime-local"
+                      className="ua-input input-focus"
+                      value={form.accessExpiresAt}
+                      onChange={(e) => setForm({ ...form, accessExpiresAt: e.target.value })}
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Estructura Organizacional QA */}
               <div className="ua-org-box">
                 <div className="ua-org-box-title">Estructura Organizacional QA</div>
 
-                {/* Vista previa 3 cards jerárquicas */}
                 <div className="ua-preview-grid-3">
                   <div className="ua-preview-card ua-preview-card--amber">
                     <div className="ua-preview-tag ua-preview-tag--amber">Jefe de QA</div>
@@ -1144,7 +1421,6 @@ export default function UsersAdminPage() {
                   </div>
                 </div>
 
-                {/* Selectores en Cascada */}
                 <div className="ua-form-grid-cascade">
                   <div>
                     <label className="ua-label">1. Chapter Member *</label>
@@ -1152,6 +1428,7 @@ export default function UsersAdminPage() {
                       className="ua-input input-focus"
                       value={form.chapterMemberId}
                       onChange={(e) => handleChapterChangeInForm(e.target.value)}
+                      disabled={isSquadAdmin}
                       required
                     >
                       <option value="">-- Seleccionar --</option>
@@ -1169,16 +1446,10 @@ export default function UsersAdminPage() {
                       className="ua-input input-focus"
                       value={form.squadId}
                       onChange={(e) => setForm({ ...form, squadId: e.target.value })}
-                      disabled={!form.chapterMemberId}
+                      disabled={isSquadAdmin || !form.chapterMemberId}
                       required
                     >
-                      <option value="">
-                        {!form.chapterMemberId
-                          ? '-- Elige Chapter --'
-                          : formAvailableSquads.length === 0
-                          ? '-- Sin Squads aún --'
-                          : '-- Seleccionar --'}
-                      </option>
+                      <option value="">-- Seleccionar --</option>
                       {formAvailableSquads.map((sq) => (
                         <option key={sq.id} value={sq.id}>
                           {sq.name}
@@ -1196,7 +1467,7 @@ export default function UsersAdminPage() {
                     onChange={(e) => setForm({ ...form, roleId: e.target.value })}
                     required
                   >
-                    {roles.map((r) => (
+                    {assignableRoles.map((r) => (
                       <option key={r.id} value={r.id}>
                         {formatRoleLabel(r.name)}
                       </option>
@@ -1230,89 +1501,136 @@ export default function UsersAdminPage() {
         </div>
       )}
 
-      {/* ==========================================================================
-          MODAL 2: Registrar Nuevo Rol
-          ========================================================================== */}
-      {roleModal.open && (
+      {/* MODAL EXTRA A: Gestionar Préstamo Temporal (Extender o Hacer Permanente) */}
+      {tempModal.open && tempModal.user && (
         <div
           className="ua-modal-overlay"
-          onClick={() => setRoleModal({ open: false, name: '', loading: false })}
+          onClick={() => setTempModal({ open: false, user: null, accessExpiresAt: '', loading: false })}
         >
-          <div className="ua-modal-card ua-modal-card--role" onClick={(e) => e.stopPropagation()}>
-            {/* Cabecera Oscura */}
-            <div className="ua-modal-dark-header">
-              <div className="ua-modal-hero">
-                <div className="ua-modal-avatar ua-modal-avatar--automator">⚡</div>
+          <div className="ua-modal-card ua-modal-card--compact" onClick={(e) => e.stopPropagation()}>
+            <h3 className="ua-compact-title">⏳ Gestionar acceso en préstamo</h3>
+            <p className="ua-compact-text">
+              Integrante: <strong className="ua-text-dark">{tempModal.user.name}</strong>
+            </p>
 
-                <div>
-                  <div className="ua-modal-title-row">
-                    <h3 className="ua-modal-title">Registrar nuevo Rol</h3>
-                    <span className="ua-modal-pill ua-modal-pill--purple">● Catálogo QA</span>
-                  </div>
-                  <div className="ua-modal-subtitle">
-                    Define un perfil operativo para los ejecutadores
-                  </div>
-                  <div className="ua-modal-badge-wrap">
-                    <span className="ua-modal-hero-badge ua-modal-hero-badge--automator">
-                      ⚡{' '}
-                      {roleModal.name.trim()
-                        ? formatRoleLabel(roleModal.name.trim())
-                        : 'Vista previa del rol'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+            <div className="ua-field">
+              <label className="ua-label">Nueva fecha/hora de expiración</label>
+              <input
+                type="datetime-local"
+                className="ua-input input-focus"
+                value={tempModal.accessExpiresAt}
+                onChange={(e) =>
+                  setTempModal((prev) => ({ ...prev, accessExpiresAt: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="ua-modal-footer" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <button
+                type="button"
+                className="ua-btn-cancel ua-btn-cancel--compact"
+                disabled={tempModal.loading}
+                onClick={() =>
+                  setTempModal({ open: false, user: null, accessExpiresAt: '', loading: false })
+                }
+              >
+                Cerrar
+              </button>
 
               <button
                 type="button"
-                className="ua-modal-close-btn"
-                onClick={() => setRoleModal({ open: false, name: '', loading: false })}
+                className="ua-btn-submit ua-btn-submit--blue"
+                disabled={tempModal.loading}
+                onClick={() => handleExtendOrMakePermanent(false)}
               >
-                ✕
+                Extender tiempo
+              </button>
+
+              <button
+                type="button"
+                className="ua-btn-submit ua-btn-submit--dark"
+                disabled={tempModal.loading}
+                onClick={() => handleExtendOrMakePermanent(true)}
+              >
+                ✓ Hacer Permanente
               </button>
             </div>
+          </div>
+        </div>
+      )}
 
-            {/* Cuerpo */}
-            <form className="ua-modal-body" onSubmit={handleCreateRole}>
-              <div className="ua-org-box ua-org-box--sm">
-                <label className="ua-label">Nombre del Rol *</label>
-                <input
+      {/* MODAL EXTRA B: Delegar Segundo Mando del Squad */}
+      {delegateModal.open && (
+        <div
+          className="ua-modal-overlay"
+          onClick={() =>
+            setDelegateModal({ open: false, delegateUserId: '', delegateUntil: '', loading: false })
+          }
+        >
+          <div className="ua-modal-card ua-modal-card--compact" onClick={(e) => e.stopPropagation()}>
+            <h3 className="ua-compact-title">🛡️ Delegar Segundo Mando del Squad</h3>
+            <p className="ua-compact-text">
+              Asigna temporalmente permisos de Admin del Squad a otro miembro por vacaciones o incapacidad.
+            </p>
+
+            <form onSubmit={handleSaveDelegation}>
+              <div className="ua-field">
+                <label className="ua-label">Integrante del Squad</label>
+                <select
                   className="ua-input input-focus"
-                  placeholder="Ej. QA Automatizador, QA Performance..."
-                  value={roleModal.name}
-                  onChange={(e) => setRoleModal({ ...roleModal, name: e.target.value })}
-                  required
-                />
-                {roles.length > 0 && (
-                  <div className="ua-existing-roles">
-                    <div className="ua-existing-roles-label">
-                      Roles activos en sistema ({roles.length}):
-                    </div>
-                    <div className="ua-existing-roles-list">
-                      {roles.map((r) => (
-                        <span key={r.id} className="ua-existing-role-chip">
-                          {formatRoleLabel(r.name)}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  value={delegateModal.delegateUserId}
+                  onChange={(e) =>
+                    setDelegateModal((prev) => ({ ...prev, delegateUserId: e.target.value }))
+                  }
+                >
+                  <option value="">-- Sin segundo mando (Revocar delegación) --</option>
+                  {users
+                    .filter((u) => u.active !== false && Number(u.id) !== Number(currentUser.id))
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({formatRoleLabel(u.role)})
+                      </option>
+                    ))}
+                </select>
               </div>
+
+              {delegateModal.delegateUserId && (
+                <div className="ua-field">
+                  <label className="ua-label">Delegado hasta *</label>
+                  <input
+                    type="datetime-local"
+                    className="ua-input input-focus"
+                    value={delegateModal.delegateUntil}
+                    onChange={(e) =>
+                      setDelegateModal((prev) => ({ ...prev, delegateUntil: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+              )}
 
               <div className="ua-modal-footer">
                 <button
                   type="button"
-                  className="ua-btn-cancel"
-                  onClick={() => setRoleModal({ open: false, name: '', loading: false })}
+                  className="ua-btn-cancel ua-btn-cancel--compact"
+                  disabled={delegateModal.loading}
+                  onClick={() =>
+                    setDelegateModal({
+                      open: false,
+                      delegateUserId: '',
+                      delegateUntil: '',
+                      loading: false,
+                    })
+                  }
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="ua-btn-submit ua-btn-submit--purple"
-                  disabled={roleModal.loading}
+                  className="ua-btn-submit ua-btn-submit--blue"
+                  disabled={delegateModal.loading}
                 >
-                  {roleModal.loading ? 'Guardando...' : 'Guardar Rol'}
+                  {delegateModal.loading ? 'Guardando...' : 'Guardar delegación'}
                 </button>
               </div>
             </form>
@@ -1320,86 +1638,300 @@ export default function UsersAdminPage() {
         </div>
       )}
 
-      {/* ==========================================================================
-          MODAL 3: Registrar Chapter Member
-          ========================================================================== */}
-      {chapterModal.open && (
+      {/* MODAL 2: Registrar Roles (Solo Super Admin) */}
+      {isSuperAdmin && roleModal.open && (() => {
+        const existingRoleNames = new Set(roles.map((r) => (r.name || '').toUpperCase()));
+        const allStandardCreated = STANDARD_ROLES_CATALOG.every((sr) =>
+          existingRoleNames.has(sr.name)
+        );
+
+        const toggleStandardRole = (roleName) => {
+          setRoleModal((prev) => {
+            const exists = prev.selectedStandardRoles.includes(roleName);
+            return {
+              ...prev,
+              selectedStandardRoles: exists
+                ? prev.selectedStandardRoles.filter((x) => x !== roleName)
+                : [...prev.selectedStandardRoles, roleName],
+            };
+          });
+        };
+
+        return (
+          <div
+            className="ua-modal-overlay"
+            onClick={() =>
+              setRoleModal({
+                open: false,
+                selectedStandardRoles: [],
+                customToggle: false,
+                customName: '',
+                loading: false,
+              })
+            }
+          >
+            <div className="ua-modal-card ua-modal-card--role" onClick={(e) => e.stopPropagation()}>
+              <div className="ua-modal-dark-header">
+                <div className="ua-modal-hero">
+                  <div className="ua-modal-avatar ua-modal-avatar--automator">⚡</div>
+                  <div>
+                    <div className="ua-modal-title-row">
+                      <h3 className="ua-modal-title">Configurar Roles del Portal</h3>
+                      <span className="ua-modal-pill ua-modal-pill--purple">● Catálogo QA</span>
+                    </div>
+                    <div className="ua-modal-subtitle">
+                      Selecciona los perfiles estándar a habilitar en el sistema
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="ua-modal-close-btn"
+                  onClick={() =>
+                    setRoleModal({
+                      open: false,
+                      selectedStandardRoles: [],
+                      customToggle: false,
+                      customName: '',
+                      loading: false,
+                    })
+                  }
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form className="ua-modal-body" onSubmit={handleCreateRole}>
+                {allStandardCreated && (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(16, 185, 129, 0.35)',
+                      color: '#10b981',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      marginBottom: '12px',
+                    }}
+                  >
+                    ✅ Todos los roles estándar del portal ya están creados. Si necesitas uno adicional, activa la opción inferior.
+                  </div>
+                )}
+
+                {!roleModal.customToggle && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '14px' }}>
+                    {STANDARD_ROLES_CATALOG.map((item) => {
+                      const alreadyExists = existingRoleNames.has(item.name);
+                      const isChecked =
+                        alreadyExists || roleModal.selectedStandardRoles.includes(item.name);
+
+                      return (
+                        <label
+                          key={item.name}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(148, 163, 184, 0.25)',
+                            background: alreadyExists
+                              ? 'rgba(148, 163, 184, 0.08)'
+                              : isChecked
+                              ? 'rgba(59, 130, 246, 0.08)'
+                              : 'transparent',
+                            opacity: alreadyExists ? 0.68 : 1,
+                            cursor: alreadyExists ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={alreadyExists}
+                            onChange={() => toggleStandardRole(item.name)}
+                            style={{ marginTop: '3px' }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontWeight: 600,
+                                fontSize: '0.88rem',
+                              }}
+                            >
+                              <span>{item.label}</span>
+                              {alreadyExists && (
+                                <span
+                                  style={{
+                                    fontSize: '0.72rem',
+                                    padding: '2px 8px',
+                                    borderRadius: '999px',
+                                    background: 'rgba(16, 185, 129, 0.16)',
+                                    color: '#10b981',
+                                  }}
+                                >
+                                  ✓ Ya creado
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
+                              {item.desc}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="ua-org-box ua-org-box--sm" style={{ marginBottom: '12px' }}>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>¿Deseas crear otro rol personalizado?</span>
+                    <input
+                      type="checkbox"
+                      checked={roleModal.customToggle}
+                      onChange={(e) =>
+                        setRoleModal((prev) => ({
+                          ...prev,
+                          customToggle: e.target.checked,
+                          selectedStandardRoles: [],
+                        }))
+                      }
+                    />
+                  </label>
+
+                  {roleModal.customToggle && (
+                    <div style={{ marginTop: '10px' }}>
+                      <label className="ua-label">Nombre del nuevo rol *</label>
+                      <input
+                        className="ua-input input-focus"
+                        placeholder="Ej. QA_PERFORMANCE, QA_SEGURIDAD..."
+                        value={roleModal.customName}
+                        onChange={(e) =>
+                          setRoleModal((prev) => ({ ...prev, customName: e.target.value }))
+                        }
+                        required
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="ua-modal-footer">
+                  <button
+                    type="button"
+                    className="ua-btn-cancel"
+                    onClick={() =>
+                      setRoleModal({
+                        open: false,
+                        selectedStandardRoles: [],
+                        customToggle: false,
+                        customName: '',
+                        loading: false,
+                      })
+                    }
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="ua-btn-submit ua-btn-submit--purple"
+                    disabled={
+                      roleModal.loading ||
+                      (!roleModal.customToggle &&
+                        (allStandardCreated || roleModal.selectedStandardRoles.length === 0))
+                    }
+                  >
+                    {roleModal.loading ? 'Guardando...' : 'Crear Rol(es)'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 3: Registrar Chapter Member (Crea cuenta ADMIN_SQUAD automáticamente) */}
+      {isSuperAdmin && chapterModal.open && (
         <div
           className="ua-modal-overlay"
-          onClick={() => setChapterModal({ open: false, name: '', email: '', loading: false })}
+          onClick={() =>
+            setChapterModal({ open: false, name: '', email: '', password: '', loading: false })
+          }
         >
           <div className="ua-modal-card ua-modal-card--chapter" onClick={(e) => e.stopPropagation()}>
-            {/* Cabecera Oscura */}
             <div className="ua-modal-dark-header">
               <div className="ua-modal-hero">
                 <div className="ua-modal-avatar ua-modal-avatar--chapter">
                   {getInitials(chapterModal.name, 'CM')}
                 </div>
-
                 <div>
                   <div className="ua-modal-title-row">
                     <h3 className="ua-modal-title">
                       {chapterModal.name.trim() || 'Registrar Chapter Member'}
                     </h3>
-                    <span className="ua-modal-pill ua-modal-pill--blue">● Coordinación</span>
+                    <span className="ua-modal-pill ua-modal-pill--blue">● Rol ADMIN_SQUAD</span>
                   </div>
                   <div className="ua-modal-subtitle">
-                    {chapterModal.email.trim() || 'Coordinador técnico de Squads QA'}
-                  </div>
-                  <div className="ua-modal-badge-wrap">
-                    <span className="ua-modal-hero-badge ua-modal-hero-badge--amber">
-                      Reporta a {qaHeadName} (Jefe de QA)
-                    </span>
+                    Se creará automáticamente su usuario con rol Admin de Squad
                   </div>
                 </div>
               </div>
-
               <button
                 type="button"
                 className="ua-modal-close-btn"
-                onClick={() => setChapterModal({ open: false, name: '', email: '', loading: false })}
+                onClick={() =>
+                  setChapterModal({ open: false, name: '', email: '', password: '', loading: false })
+                }
               >
                 ✕
               </button>
             </div>
 
-            {/* Cuerpo */}
             <form className="ua-modal-body" onSubmit={handleCreateChapterMember}>
-              <div className="ua-preview-grid-2">
-                <div className="ua-preview-card ua-preview-card--amber">
-                  <div className="ua-preview-tag ua-preview-tag--amber">Jefe de QA</div>
-                  <div className="ua-preview-val ua-preview-val--lg ua-preview-val--amber">
-                    {qaHeadName}
-                  </div>
-                </div>
-
-                <div className="ua-preview-card ua-preview-card--blue">
-                  <div className="ua-preview-tag ua-preview-tag--blue">Nuevo Chapter Member</div>
-                  <div className="ua-preview-val ua-preview-val--lg ua-preview-val--blue">
-                    {chapterModal.name.trim() || 'Por definir'}
-                  </div>
-                </div>
-              </div>
-
               <div className="ua-field">
                 <label className="ua-label">Nombre del Chapter Member *</label>
                 <input
                   className="ua-input input-focus"
-                  placeholder="Chapter Member"
+                  placeholder="Coordinador"
                   value={chapterModal.name}
                   onChange={(e) => setChapterModal({ ...chapterModal, name: e.target.value })}
                   required
                 />
               </div>
 
-              <div className="ua-field--lg">
-                <label className="ua-label">Correo (opcional)</label>
+              <div className="ua-field">
+                <label className="ua-label">Correo corporativo (para iniciar sesión) *</label>
                 <input
                   className="ua-input input-focus"
                   type="email"
-                  placeholder="correo.correo@ficohsa.com"
+                  placeholder="diego.cortez@ficohsa.com"
                   value={chapterModal.email}
                   onChange={(e) => setChapterModal({ ...chapterModal, email: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="ua-field--lg">
+                <label className="ua-label">Contraseña temporal (opcional, se genera si se deja vacía)</label>
+                <input
+                  className="ua-input input-focus"
+                  type="password"
+                  placeholder="Mínimo 6 caracteres o dejar vacío"
+                  value={chapterModal.password}
+                  onChange={(e) => setChapterModal({ ...chapterModal, password: e.target.value })}
                 />
               </div>
 
@@ -1407,7 +1939,9 @@ export default function UsersAdminPage() {
                 <button
                   type="button"
                   className="ua-btn-cancel"
-                  onClick={() => setChapterModal({ open: false, name: '', email: '', loading: false })}
+                  onClick={() =>
+                    setChapterModal({ open: false, name: '', email: '', password: '', loading: false })
+                  }
                 >
                   Cancelar
                 </button>
@@ -1416,7 +1950,7 @@ export default function UsersAdminPage() {
                   className="ua-btn-submit ua-btn-submit--blue"
                   disabled={chapterModal.loading}
                 >
-                  {chapterModal.loading ? 'Guardando...' : 'Guardar Chapter'}
+                  {chapterModal.loading ? 'Guardando...' : 'Guardar Chapter y Crear Acceso'}
                 </button>
               </div>
             </form>
@@ -1424,10 +1958,8 @@ export default function UsersAdminPage() {
         </div>
       )}
 
-      {/* ==========================================================================
-          MODAL 4: Crear Nuevo Squad
-          ========================================================================== */}
-      {squadModal.open && (
+      {/* MODAL 4: Crear Nuevo Squad (Solo Super Admin) */}
+      {isSuperAdmin && squadModal.open && (
         <div
           className="ua-modal-overlay"
           onClick={() =>
@@ -1435,13 +1967,11 @@ export default function UsersAdminPage() {
           }
         >
           <div className="ua-modal-card ua-modal-card--squad" onClick={(e) => e.stopPropagation()}>
-            {/* Cabecera Oscura */}
             <div className="ua-modal-dark-header">
               <div className="ua-modal-hero">
                 <div className="ua-modal-avatar ua-modal-avatar--squad">
                   {getInitials(squadModal.name, 'SQ')}
                 </div>
-
                 <div>
                   <div className="ua-modal-title-row">
                     <h3 className="ua-modal-title">
@@ -1449,17 +1979,8 @@ export default function UsersAdminPage() {
                     </h3>
                     <span className="ua-modal-pill ua-modal-pill--green">● Célula QA</span>
                   </div>
-                  <div className="ua-modal-subtitle">
-                    {squadModal.description.trim() || 'Célula de negocio o plataforma asignada'}
-                  </div>
-                  <div className="ua-modal-badge-wrap">
-                    <span className="ua-modal-hero-badge ua-modal-hero-badge--blue">
-                      Chapter: {squadModalSelectedChapter?.name || 'Sin asignar'}
-                    </span>
-                  </div>
                 </div>
               </div>
-
               <button
                 type="button"
                 className="ua-modal-close-btn"
@@ -1471,37 +1992,7 @@ export default function UsersAdminPage() {
               </button>
             </div>
 
-            {/* Cuerpo */}
             <form className="ua-modal-body" onSubmit={handleCreateSquad}>
-              <div className="ua-preview-grid-3 ua-preview-grid-3--sm">
-                <div className="ua-preview-card ua-preview-card--sm ua-preview-card--amber">
-                  <div className="ua-preview-tag ua-preview-tag--xs ua-preview-tag--amber">
-                    Jefe de QA
-                  </div>
-                  <div className="ua-preview-val ua-preview-val--xs ua-preview-val--amber">
-                    {qaHeadName}
-                  </div>
-                </div>
-
-                <div className="ua-preview-card ua-preview-card--sm ua-preview-card--blue">
-                  <div className="ua-preview-tag ua-preview-tag--xs ua-preview-tag--blue">
-                    Chapter
-                  </div>
-                  <div className="ua-preview-val ua-preview-val--xs ua-preview-val--blue">
-                    {squadModalSelectedChapter?.name || '—'}
-                  </div>
-                </div>
-
-                <div className="ua-preview-card ua-preview-card--sm ua-preview-card--green">
-                  <div className="ua-preview-tag ua-preview-tag--xs ua-preview-tag--green">
-                    Nuevo Squad
-                  </div>
-                  <div className="ua-preview-val ua-preview-val--xs ua-preview-val--green">
-                    {squadModal.name.trim() || 'Por definir'}
-                  </div>
-                </div>
-              </div>
-
               <div className="ua-field">
                 <label className="ua-label">Chapter Member responsable *</label>
                 <select
@@ -1563,9 +2054,7 @@ export default function UsersAdminPage() {
         </div>
       )}
 
-      {/* ==========================================================================
-          MODAL 5: Gestionar / Restablecer Contraseña
-          ========================================================================== */}
+      {/* MODAL 5: Gestionar / Restablecer Contraseña */}
       {resetModal.open && resetModal.user && (
         <div
           className="ua-modal-overlay"
@@ -1593,7 +2082,6 @@ export default function UsersAdminPage() {
               <strong className="ua-text-blue">{resetModal.user.email}</strong>)
             </p>
 
-            {/* Selector de modo */}
             <div style={{ display: "flex", gap: "8px", marginBottom: "14px" }}>
               <button
                 type="button"
@@ -1663,7 +2151,6 @@ export default function UsersAdminPage() {
                           showPassword: !prev.showPassword,
                         }))
                       }
-                      title="Mostrar u ocultar contraseña"
                     >
                       {resetModal.showPassword ? <FaEyeSlash /> : <FaEye />}
                     </button>
@@ -1671,7 +2158,6 @@ export default function UsersAdminPage() {
                       type="button"
                       className="ua-btn-cancel ua-btn-cancel--compact"
                       onClick={generateQuickPassword}
-                      title="Generar contraseña segura"
                     >
                       <FaRandom />
                     </button>
@@ -1738,17 +2224,6 @@ export default function UsersAdminPage() {
                   <strong className="ua-text-blue">{resetModal.user.email}</strong>.
                 </p>
 
-                {resetModal.tempPasswordFallback && (
-                  <div className="ua-temp-pass-box">
-                    <div className="ua-temp-pass-label">
-                      Contraseña temporal generada (SMTP no configurado):
-                    </div>
-                    <div className="ua-temp-pass-code">
-                      {resetModal.tempPasswordFallback}
-                    </div>
-                  </div>
-                )}
-
                 <div className="ua-modal-footer">
                   <button
                     type="button"
@@ -1767,21 +2242,17 @@ export default function UsersAdminPage() {
                       })
                     }
                   >
-                    {resetModal.tempPasswordFallback ? "Cerrar" : "Cancelar"}
+                    Cancelar
                   </button>
 
-                  {!resetModal.tempPasswordFallback && (
-                    <button
-                      type="button"
-                      className="ua-btn-submit ua-btn-submit--violet-sm"
-                      disabled={resetModal.loading}
-                      onClick={handleConfirmResetPassword}
-                    >
-                      {resetModal.loading
-                        ? "Generando y enviando..."
-                        : "Aplicar y enviar correo"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="ua-btn-submit ua-btn-submit--violet-sm"
+                    disabled={resetModal.loading}
+                    onClick={handleConfirmResetPassword}
+                  >
+                    {resetModal.loading ? "Generando..." : "Aplicar y enviar correo"}
+                  </button>
                 </div>
               </>
             )}
@@ -1789,9 +2260,7 @@ export default function UsersAdminPage() {
         </div>
       )}
 
-      {/* ==========================================================================
-          MODAL 6: Confirmar Eliminación
-          ========================================================================== */}
+      {/* MODAL 6: Confirmar Eliminación */}
       {deleteModal.open && deleteModal.user && (
         <div
           className="ua-modal-overlay"

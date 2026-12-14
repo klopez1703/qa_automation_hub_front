@@ -62,9 +62,22 @@ export default function LoginPage() {
 
   const getAlertConfig = () => {
     const lowerError = error.toLowerCase();
+    const isTempExpired =
+      lowerError.includes('préstamo') ||
+      lowerError.includes('temporal') ||
+      lowerError.includes('vencido');
     const isAccountInactive =
       isInactiveRedirect || lowerError.includes('desactivada') || lowerError.includes('inactiva');
 
+    if (isTempExpired) {
+      return {
+        variant: 'warning',
+        title: 'Acceso temporal (préstamo) vencido',
+        message:
+          error ||
+          'El tiempo asignado para tu acceso temporal en el Squad ha finalizado. Comunícate con el Admin de tu Squad para extender el plazo o convertir tu cuenta a permanente.',
+      };
+    }
     if (isAccountInactive) {
       return {
         variant: 'warning',
@@ -199,7 +212,7 @@ export default function LoginPage() {
             className="auth-link-btn"
             onClick={() => {
               setError('');
-              setInfoNotice('Solicita al Administrador de QA el envío de una contraseña temporal desde el módulo de Usuarios.');
+              setInfoNotice('Solicita al Administrador de QA o Admin de tu Squad el envío de una contraseña temporal.');
             }}
           >
             ¿Olvidaste tu contraseña?
@@ -236,8 +249,6 @@ export default function LoginPage() {
     </div>
   );
 }
-
-/* ---------- Íconos SVG desacoplados ---------- */
 
 function AlertIcon({ variant }) {
   if (variant === 'warning') {
