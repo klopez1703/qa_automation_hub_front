@@ -1,234 +1,63 @@
-// frontend/src/components/executions/ExecutionsHistory.jsx
-import React, { useState, useMemo } from 'react';
-import {
-  Search,
-  FileText,
-  RotateCcw,
-  CheckCircle2,
-  XCircle,
-  Slash,
-  GitBranch,
-  Clock,
-} from 'lucide-react';
-import {Can} from '../Can';
+import { useState } from 'react';
+import { Search, FileText, RotateCcw, GitBranch, Clock } from 'lucide-react';
+import { formatPipelineDate, formatPipelineDuration, normalizePipelineSearch, pipelineStatus, resultLabels } from './pipelinePresentation';
 
-// Datos iniciales de respaldo si aún no hay historial devuelto por el backend
-const FALLBACK_HISTORY = [
-  {
-    id: 'run-9842',
-    buildNumber: '20261124.2',
-    suiteId: 'suite-remesas-karate',
-    suiteName: 'Remesas API Regression',
-    branch: 'main',
-    environment: 'QA',
-    result: 'succeeded',
-    passed: 24,
-    failed: 0,
-    total: 24,
-    duration: '4m 12s',
-    executedBy: 'Schedule (09:30 AM)',
-    finishedAt: '2026-11-24 09:34',
-  },
-  {
-    id: 'run-9839',
-    buildNumber: '20261124.1',
-    suiteId: 'suite-pos-screenplay',
-    suiteName: 'Portal de Lirica & POS Web E2E',
-    branch: 'develop',
-    environment: 'QA',
-    result: 'succeeded',
-    passed: 18,
-    failed: 0,
-    total: 18,
-    duration: '7m 30s',
-    executedBy: 'Kevin López',
-    finishedAt: '2026-11-24 08:50',
-  },
-  {
-    id: 'run-9831',
-    buildNumber: '20261123.5',
-    suiteId: 'suite-t24-ventanilla',
-    suiteName: 'Core Bancario T24 — Ventanilla',
-    branch: 'main',
-    environment: 'UAT',
-    result: 'failed',
-    passed: 11,
-    failed: 2,
-    total: 13,
-    duration: '11m 48s',
-    executedBy: 'Kevin López',
-    finishedAt: '2026-11-23 16:45',
-  },
-];
+export default function ExecutionsHistory({ runs, suites, onViewReport, onRerunSuite, initialQuery = '' }) {
+  const [statusFilter, setStatusFilter] = useState('');
+  const [query, setQuery] = useState(initialQuery);
+  const q = normalizePipelineSearch(query).replace(/^#/, '');
+  const suitesById = new Map(suites.map((suite) => [suite.pipelineId, suite]));
+  const filteredRuns = runs.filter((run) =>
+    (!statusFilter || run.result === statusFilter) &&
+    [String(run.runId), run.suiteName, run.environment, run.triggeredBy]
+      .some((value) => normalizePipelineSearch(value).includes(q))
+  );
 
-export default function ExecutionsHistory({
-  runs = [],
-  onViewReport,
-  onRerunSuite,
-}) {
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [query, setQuery] = useState('');
-
-  const sourceRuns = runs.length > 0 ? runs : FALLBACK_HISTORY;
-
-  const filteredRuns = useMemo(() => {
-    const q = query.trim().toLowerCase();
-
-    return sourceRuns.filter((item) => {
-      if (statusFilter !== 'all' && item.result !== statusFilter) return false;
-      if (!q) return true;
-
-      return (
-        item.suiteName?.toLowerCase().includes(q) ||
-        item.buildNumber?.toLowerCase().includes(q) ||
-        item.environment?.toLowerCase().includes(q) ||
-        item.executedBy?.toLowerCase().includes(q)
-      );
-    });
-  }, [sourceRuns, statusFilter, query]);
-
-  const renderStatusBadge = (result) => {
-    if (result === 'succeeded') {
-      return (
-        <span className="status-pill succeeded">
-          <CheckCircle2 size={13} />
-          <span>Exitoso</span>
-        </span>
-      );
-    }
-    if (result === 'failed') {
-      return (
-        <span className="status-pill failed">
-          <XCircle size={13} />
-          <span>Fallido</span>
-        </span>
-      );
-    }
-    return (
-      <span className="status-pill canceled">
-        <Slash size={13} />
-        <span>Cancelado</span>
-      </span>
-    );
-  };
+  if (!runs.length && !initialQuery) return <div className="catalog-empty-state">Aún no hay ejecuciones finalizadas.</div>;
 
   return (
     <div className="history-view-container">
-      {/* Barra de filtros */}
       <div className="catalog-toolbar">
         <div className="catalog-search-box">
-          <Search size={16} className="catalog-search-icon" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filtrar por build, suite, ambiente o ejecutor..."
-          />
+          <Search size={16} className="catalog-search-icon" aria-hidden="true" />
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+            aria-label="Buscar en historial" placeholder="Filtrar por build, suite, ambiente o ejecutor…" />
         </div>
-
-        <div className="catalog-category-pills">
-          {[
-            { id: 'all', label: 'Todos' },
-            { id: 'succeeded', label: 'Exitosos' },
-            { id: 'failed', label: 'Fallidos' },
-            { id: 'canceled', label: 'Cancelados' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`category-pill-btn ${statusFilter === tab.id ? 'active' : ''}`}
-              onClick={() => setStatusFilter(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <label className="pipeline-filter">Resultado
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="">Todos</option>
+            {Object.entries(resultLabels).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
       </div>
-
-      {/* Tabla de resultados */}
-      <div className="history-table-wrapper">
+      <div className="history-table-wrapper" tabIndex={0} role="region" aria-label="Historial de pipelines">
         <table className="executions-table">
-          <thead>
-            <tr>
-              <th>Build</th>
-              <th>Suite Automatizada</th>
-              <th>Rama / Ambiente</th>
-              <th>Estado</th>
-              <th>Casos (OK / Fail)</th>
-              <th>Duración</th>
-              <th>Ejecutado por</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
+          <thead><tr>
+            <th scope="col">Build</th><th scope="col">Suite</th><th scope="col">Rama / Ambiente</th>
+            <th scope="col">Resultado</th><th scope="col">Duración</th><th scope="col">Ejecutado por</th><th scope="col">Acciones</th>
+          </tr></thead>
           <tbody>
-            {filteredRuns.length === 0 ? (
-              <tr>
-                <td colSpan="8" className="table-empty-cell">
-                  No hay ejecuciones registradas con el filtro seleccionado.
-                </td>
-              </tr>
-            ) : (
-              filteredRuns.map((run) => (
-                <tr key={run.id || run.buildNumber}>
-                  <td>
-                    <code className="build-code">#{run.buildNumber}</code>
-                  </td>
-                  <td>
-                    <strong>{run.suiteName}</strong>
-                    <div className="table-subtext">{run.finishedAt}</div>
-                  </td>
-                  <td>
-                    <div className="table-branch-cell">
-                      <GitBranch size={13} />
-                      <span>{run.branch}</span>
-                      <span className="env-mini-badge">{run.environment}</span>
-                    </div>
-                  </td>
-                  <td>{renderStatusBadge(run.result)}</td>
-                  <td>
-                    <span className="cases-ratio">
-                      <strong className="text-ok">{run.passed}</strong> /{' '}
-                      <strong className={run.failed > 0 ? 'text-fail' : ''}>
-                        {run.failed}
-                      </strong>{' '}
-                      <span className="table-subtext">({run.total} total)</span>
-                    </span>
-                  </td>
-                  <td>
-                    <span className="table-duration">
-                      <Clock size={13} /> {run.duration}
-                    </span>
-                  </td>
-                  <td>{run.executedBy}</td>
-                  <td>
-                    <div className="table-actions-cell">
-                      <button
-                        type="button"
-                        className="btn-exec-secondary"
-                        onClick={() => onViewReport(run.id || run.buildNumber)}
-                        title="Ver detalle y evidencias"
-                      >
-                        <FileText size={14} />
-                        <span>Reporte</span>
-                      </button>
-
-                      {run.suiteId && (
-                        <Can permission="executions.run">
-                          <button
-                            type="button"
-                            className="btn-exec-secondary"
-                            onClick={() => onRerunSuite(run.suiteId)}
-                            title="Volver a ejecutar suite"
-                          >
-                            <RotateCcw size={14} />
-                          </button>
-                        </Can>
-                      )}
-                    </div>
-                  </td>
+            {filteredRuns.map((run) => {
+              const [label, tone] = pipelineStatus(run);
+              const suite = suitesById.get(run.pipelineId);
+              return (
+                <tr key={run.runId}>
+                  <th scope="row"><code className="build-code">#{run.runId}</code></th>
+                  <td><strong>{run.suiteName}</strong><div className="table-subtext">{formatPipelineDate(run.finishedAt ?? run.createdAt)}</div></td>
+                  <td><div className="table-branch-cell"><GitBranch size={13} /> {run.branch || '—'}{run.environment && <span className="env-mini-badge">{run.environment}</span>}</div></td>
+                  <td><span className={'status-pill ' + tone}>{label}</span></td>
+                  <td><span className="table-duration"><Clock size={13} /> {formatPipelineDuration(run.durationSec)}</span></td>
+                  <td>{run.triggeredBy || '—'}</td>
+                  <td><div className="table-actions-cell">
+                    <button type="button" className="btn-exec-secondary" onClick={() => onViewReport(run.runId)}
+                      aria-label={'Ver reporte #' + run.runId}><FileText size={14} /> Reporte</button>
+                    {suite && <button type="button" className="btn-exec-secondary" onClick={() => onRerunSuite(suite)}
+                      aria-label={'Volver a ejecutar ' + suite.displayName}><RotateCcw size={14} /></button>}
+                  </div></td>
                 </tr>
-              ))
-            )}
+              );
+            })}
+            {!filteredRuns.length && <tr><td colSpan={7} className="table-empty-cell">No hay ejecuciones que coincidan con los filtros.</td></tr>}
           </tbody>
         </table>
       </div>

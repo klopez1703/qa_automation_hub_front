@@ -1,261 +1,121 @@
-// frontend/src/components/executions/ExecutionReportView.jsx
-import React, { useState, useEffect } from 'react';
-import {
-  ArrowLeft,
-  Download,
-  CheckCircle2,
-  XCircle,
-  GitBranch,
-  Server,
-  Clock,
-  FileSpreadsheet,
-  AlertCircle,
-} from 'lucide-react';
-import { azureDevopsApi } from '../../api/azureDevopsApi';
+import { ArrowLeft, Download, ExternalLink, GitBranch, Server, Clock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { RunStages } from './LivePipelinesMonitor';
+import { formatPipelineDate, formatPipelineDuration, pipelineHttpsLink, pipelineStatus } from './pipelinePresentation';
+import PipelineRequestState from './PipelineRequestState';
+import PipelineLogsSection from './PipelineLogsSection';
 
-const MOCK_REPORT = {
-  id: 'run-9831',
-  buildNumber: '20261123.5',
-  suiteName: 'Core Bancario T24 — Ventanilla',
-  framework: 'Serenity BDD • Java 17',
-  branch: 'main',
-  environment: 'UAT',
-  pool: 'SUTs Automatizacion QA',
-  duration: '11m 48s',
-  executedBy: 'Kevin López',
-  finishedAt: '2026-11-23 16:45',
-  passed: 11,
-  failed: 2,
-  total: 13,
-  excelReportUrl: null,
-  testCases: [
-    {
-      id: 'TC-01',
-      name: 'Depósito en efectivo cuenta de ahorro Lempiras (TT)',
-      status: 'passed',
-      duration: '42s',
-    },
-    {
-      id: 'TC-02',
-      name: 'Transferencia entre cuentas propias mismo titular (FT)',
-      status: 'passed',
-      duration: '51s',
-    },
-    {
-      id: 'TC-03',
-      name: 'Depósito masivo con validación de límite diario',
-      status: 'failed',
-      duration: '1m 18s',
-      errorMessage:
-        'AssertionError: El código de transacción FT26328XXXX no se reflejó en el comprobante dentro del timeout de 15000ms.',
-      stackTrace:
-        'at com.ficohsa.t24.tasks.ValidarComprobante.performAs(ValidarComprobante.java:64)\nat net.serenitybdd.screenplay.Actor.performTask(Actor.java:299)',
-    },
-    {
-      id: 'TC-04',
-      name: 'Reverso de operación de ventanilla por supervisor',
-      status: 'failed',
-      duration: '1m 05s',
-      errorMessage:
-        'ElementNotInteractableException: El botón Autorizar (ID: commitBtn) permaneció deshabilitado en ambiente UAT.',
-      stackTrace:
-        'at com.ficohsa.t24.interactions.AutorizarTransaccion.performAs(AutorizarTransaccion.java:41)',
-    },
-  ],
+const outcomes = {
+  Passed: ['Aprobado', 'succeeded', 'case-ok'],
+  Failed: ['Fallido', 'failed', 'case-fail'],
+  Skipped: ['Omitido', 'canceled', ''],
+  Inconclusive: ['Inconcluso', 'queued', ''],
 };
 
-export default function ExecutionReportView({ runId, onBack }) {
-  const [report, setReport] = useState(MOCK_REPORT);
-  const [loading, setLoading] = useState(false);
+export default function ExecutionReportView({ resource, onBack, backLabel, azureLink, token, canDownloadEvidence }) {
+  const report = resource.data;
+  const azureHref = report && pipelineHttpsLink(azureLink);
+  const passedPercent = report?.summary.total ? Math.round(report.summary.passed * 100 / report.summary.total) : null;
+  const [status, tone] = report ? pipelineStatus(report) : [];
+  const active = report && report.state !== 'completed';
+  const showPipelineLogs = report?.state === 'completed' &&
+    (report.result === 'failed' || report.result === 'partiallySucceeded');
+  const artifactLinks = report?.artifacts.flatMap(({ name, downloadUrl }) => {
+    const href = pipelineHttpsLink(downloadUrl);
+    return href ? [{ name, href }] : [];
+  });
 
-  useEffect(() => {
-    if (!runId) return;
-
-    let isMounted = true;
-    setLoading(true);
-
-    azureDevopsApi
-      .getRunReport(runId)
-      .then((data) => {
-        if (isMounted && data) setReport(data);
-      })
-      .catch(() => {
-        // Mantiene el reporte de respaldo si el endpoint aún no responde
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [runId]);
-
-  const passPercentage =
-    report.total > 0 ? Math.round((report.passed / report.total) * 100) : 0;
-
-  const handleDownloadTrace = () => {
-    const failedCases = (report.testCases || []).filter((tc) => tc.status === 'failed');
-    const lines = [
-      `REPORTE DE TRAZA QA - ${report.suiteName}`,
-      `Build: #${report.buildNumber} | Rama: ${report.branch} | Ambiente: ${report.environment}`,
-      `Fecha: ${report.finishedAt} | Ejecutor: ${report.executedBy}`,
-      `Resultado: ${report.passed} aprobados, ${report.failed} fallidos de ${report.total} casos`,
-      '====================================================================',
-      '',
-      ...failedCases.map(
-        (fc) =>
-          `[${fc.id}] ${fc.name}\nError: ${fc.errorMessage}\nTrace:\n${fc.stackTrace || 'N/A'}\n--------------------------------------------------------------------`
-      ),
-    ];
-
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `trace-${report.buildNumber}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  if (resource.errorStatus === 403 || resource.errorStatus === 404) {
+    return (
+      <section className="report-meta-card report-view-container">
+        <h3 role="status">La ejecución no está disponible</h3>
+        <div><Link className="btn-exec-secondary" to="/pipelines/history"><ArrowLeft size={15} /> Volver al historial</Link></div>
+      </section>
+    );
+  }
 
   return (
     <div className="report-view-container">
-      {/* Barra superior */}
       <div className="report-top-bar">
-        <button type="button" className="btn-exec-secondary" onClick={onBack}>
-          <ArrowLeft size={15} />
-          <span>Volver al Historial</span>
-        </button>
-
-        <div className="report-export-actions">
-          {report.excelReportUrl && (
-            <a
-              href={report.excelReportUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-exec-secondary"
-            >
-              <FileSpreadsheet size={15} />
-              <span>Descargar Matriz Excel</span>
-            </a>
-          )}
-
-          <button
-            type="button"
-            className="btn-exec-primary"
-            onClick={handleDownloadTrace}
-          >
-            <Download size={15} />
-            <span>Descargar Log (.txt)</span>
-          </button>
-        </div>
+        <button type="button" className="btn-exec-secondary" onClick={onBack}><ArrowLeft size={15} /> {backLabel}</button>
+        {azureHref && <a href={azureHref} target="_blank" rel="noopener noreferrer" className="btn-exec-secondary">
+          <ExternalLink size={15} /> Ver en Azure DevOps
+        </a>}
       </div>
-
-      {loading && <p className="table-subtext">Cargando resultados de Azure DevOps...</p>}
-
-      {/* Resumen superior + Dona */}
-      <div className="report-summary-grid">
-        <div className="report-donut-card">
-          <div
-            className="report-donut-chart"
-            style={{
-              background: `conic-gradient(#16a34a 0% ${passPercentage}%, #dc2626 ${passPercentage}% 100%)`,
-            }}
-          >
-            <div className="report-donut-hole">
-              <strong>{passPercentage}%</strong>
-              <span>Éxito</span>
-            </div>
-          </div>
-
-          <div className="report-donut-legend">
-            <div>
-              <span className="legend-dot ok" /> Aprobados: <strong>{report.passed}</strong>
-            </div>
-            <div>
-              <span className="legend-dot fail" /> Fallidos: <strong>{report.failed}</strong>
-            </div>
-            <div>
-              <span className="legend-dot total" /> Total: <strong>{report.total}</strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="report-meta-card">
-          <div className="report-meta-header">
-            <span className="build-number-badge">Build #{report.buildNumber}</span>
-            <h2>{report.suiteName}</h2>
-            <p>{report.framework}</p>
-          </div>
-
-          <div className="report-params-grid">
-            <div>
-              <span className="param-label">
-                <GitBranch size={13} /> Rama
-              </span>
-              <strong>{report.branch}</strong>
-            </div>
-            <div>
-              <span className="param-label">
-                <Server size={13} /> Ambiente
-              </span>
-              <strong>{report.environment}</strong>
-            </div>
-            <div>
-              <span className="param-label">
-                <Clock size={13} /> Duración
-              </span>
-              <strong>{report.duration}</strong>
-            </div>
-            <div>
-              <span className="param-label">Ejecutado por</span>
-              <strong>{report.executedBy}</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Listado de escenarios */}
-      <div className="report-cases-section">
-        <h3>Detalle de Escenarios Ejecutados</h3>
-        <div className="report-cases-list">
-          {(report.testCases || []).map((tc) => {
-            const isPassed = tc.status === 'passed';
-
-            return (
-              <div
-                key={tc.id}
-                className={`report-case-item ${isPassed ? 'case-ok' : 'case-fail'}`}
-              >
-                <div className="report-case-header">
-                  <div className="report-case-title">
-                    {isPassed ? (
-                      <CheckCircle2 size={17} className="text-ok" />
-                    ) : (
-                      <XCircle size={17} className="text-fail" />
-                    )}
-                    <code className="build-code">{tc.id}</code>
-                    <strong>{tc.name}</strong>
-                  </div>
-                  <span className="table-subtext">{tc.duration}</span>
-                </div>
-
-                {!isPassed && tc.errorMessage && (
-                  <div className="report-case-error-box">
-                    <div className="error-msg-line">
-                      <AlertCircle size={15} />
-                      <span>{tc.errorMessage}</span>
-                    </div>
-                    {tc.stackTrace && (
-                      <pre className="error-stack-pre">{tc.stackTrace}</pre>
-                    )}
-                  </div>
-                )}
+      <PipelineRequestState resource={resource} title="No se pudo cargar el detalle." />
+      {report && (
+        <>
+          <div className="report-summary-grid">
+            <div className="report-donut-card">
+              <div className="report-donut-chart" style={{ background: passedPercent === null
+                ? 'var(--surface-hover)'
+                : 'conic-gradient(var(--pass) ' + passedPercent + '%, var(--surface-hover) 0)' }}>
+                <div className="report-donut-hole"><strong>{passedPercent === null ? '—' : passedPercent + '%'}</strong><span>Aprobados</span></div>
               </div>
-            );
-          })}
-        </div>
-      </div>
+              <div className="report-donut-legend">
+                <div>Aprobados: <strong>{report.summary.passed}</strong></div>
+                <div>Fallidos: <strong>{report.summary.failed}</strong></div>
+                <div>Omitidos: <strong>{report.summary.skipped}</strong></div>
+                <div>Total: <strong>{report.summary.total}</strong></div>
+              </div>
+            </div>
+            <div className="report-meta-card">
+              <div className="report-meta-header">
+                <span className="build-number-badge">Build #{report.runId}</span>
+                <span className={'status-pill ' + tone}>{status}</span>
+                <h2>{report.suiteName}</h2>
+              </div>
+              <div className="report-params-grid">
+                <div><span className="param-label"><GitBranch size={13} /> Rama</span><strong>{report.branch || '—'}</strong></div>
+                <div><span className="param-label"><Server size={13} /> Ambiente</span><strong>{report.environment || '—'}</strong></div>
+                <div><span className="param-label"><Clock size={13} /> Duración</span><strong>{formatPipelineDuration(report.durationSec)}</strong></div>
+                <div><span className="param-label">Ejecutado por</span><strong>{report.triggeredBy || '—'}</strong></div>
+                <div><span className="param-label">Tag</span><strong>{report.suiteTag || '—'}</strong></div>
+                <div><span className="param-label">{report.finishedAt ? 'Finalizó' : 'Inicio'}</span><strong>{formatPipelineDate(report.finishedAt ?? report.createdAt)}</strong></div>
+              </div>
+            </div>
+          </div>
+          <section className="report-meta-card">
+            <h3>Etapas del pipeline</h3>
+            <RunStages stages={report.stages} />
+          </section>
+          {showPipelineLogs && <PipelineLogsSection runId={report.runId} token={token}
+            canDownloadEvidence={canDownloadEvidence} revalidateReport={resource.refresh} />}
+          <section className="report-cases-section">
+            <h3>Detalle de escenarios ejecutados</h3>
+            <div className="report-cases-list">
+              {report.testResults.map((test, index) => {
+                const [label, badge, tone] = outcomes[test.outcome] ?? ['Sin clasificación', 'canceled', ''];
+                return (
+                  <article key={(test.testCaseId ?? test.title) + ':' + index} className={'report-case-item ' + tone}>
+                    <div className="report-case-header">
+                      <div className="report-case-title">
+                        {test.testCaseId && <code className="build-code">{test.testCaseId}</code>}
+                        <strong>{test.title}</strong><span className={'status-pill ' + badge}>{label}</span>
+                      </div>
+                      <span className="table-subtext">{test.durationMs} ms</span>
+                    </div>
+                    {(test.errorMessage || test.stackTrace) && <div className="report-case-error-box">
+                      {test.errorMessage && <p>{test.errorMessage}</p>}
+                      {test.stackTrace && <details><summary>Ver traza</summary><pre className="error-stack-pre">{test.stackTrace}</pre></details>}
+                    </div>}
+                  </article>
+                );
+              })}
+            </div>
+            {!report.testResults.length && <p>{active ? 'Los resultados se mostrarán cuando Azure DevOps los publique.' : 'Esta ejecución finalizó sin casos publicados.'}</p>}
+          </section>
+          <section className="report-cases-section">
+            <h3>Reportes y evidencias</h3>
+            {artifactLinks.length ? (
+              <div className="report-export-actions">
+                {artifactLinks.map(({ name, href }, index) => <a key={href + ':' + index} className="btn-exec-secondary"
+                  href={href} target="_blank" rel="noopener noreferrer"><Download size={15} /> {name}</a>)}
+              </div>
+            ) : <p>No hay evidencias disponibles para esta sesión.</p>}
+          </section>
+        </>
+      )}
     </div>
   );
 }

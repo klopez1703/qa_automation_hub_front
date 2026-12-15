@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Terminal, Layers, ChevronDown, Check, ArrowLeftRight } from "lucide-react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 
-export default function WorkspaceSelector() {
-  const { workspace, setWorkspace, workspaces } = useWorkspace();
+export default function WorkspaceSelector({ activeWorkspace: workspace, allowPipelines }) {
+  const { setWorkspace, workspaces } = useWorkspace();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
@@ -58,7 +58,7 @@ export default function WorkspaceSelector() {
             <span>Cambiar Workspace</span>
           </div>
 
-          {workspaces.map((ws) => {
+          {workspaces.filter((ws) => allowPipelines || ws.id !== "azure-pipelines").map((ws) => {
             const isSelected = ws.id === workspace.id;
             const ItemIcon = ws.id === "azure-pipelines" ? Terminal : Layers;
 

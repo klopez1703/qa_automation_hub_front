@@ -9,9 +9,10 @@ import { VscRunCompact, VscGitPullRequestCreate } from "react-icons/vsc";
 import { TbListDetailsFilled, TbLogout } from "react-icons/tb";
 import { GrCatalog } from "react-icons/gr";
 import { BiSolidUserCircle } from "react-icons/bi";
-import { IoTicket, IoNotificationsOutline, IoSearchOutline } from "react-icons/io5";
+import { IoMenuOutline, IoTicket, IoNotificationsOutline, IoSearchOutline } from "react-icons/io5";
 import { MdSpaceDashboard } from "react-icons/md";
 import { Layers, Activity, History } from "lucide-react";
+import { PIPELINE_PERMISSION } from "../api/azureDevopsApi";
 
 import "../styles/Layout.css";
 
@@ -26,7 +27,7 @@ function getInitials(name = "") {
 
 export default function Layout({ children }) {
   const { auth, logout } = useAuth();
-  const { workspace, setWorkspace, workspaces, isPipelinesWorkspace } = useWorkspace();
+  const { workspace, setWorkspace, workspaces } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -42,6 +43,7 @@ export default function Layout({ children }) {
   // Buscador global superior
   const [globalQuery, setGlobalQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [openNavigationFor, setOpenNavigationFor] = useState(null);
   const searchWrapRef = useRef(null);
   const searchInputRef = useRef(null);
 
@@ -62,6 +64,19 @@ export default function Layout({ children }) {
   };
 
   const canAny = (...perms) => isAdmin || perms.some((p) => can(p));
+  const canAccessPipelines = can(PIPELINE_PERMISSION);
+  const inPipelines = location.pathname === "/pipelines" || location.pathname.startsWith("/pipelines/");
+  const sharedRoute = location.pathname === "/profile" || location.pathname === "/tickets";
+  const activeWorkspace = canAccessPipelines && inPipelines
+    ? workspaces.find(({ id }) => id === "azure-pipelines")
+    : canAccessPipelines && sharedRoute ? workspace : workspaces[0];
+  const isPipelinesWorkspace = activeWorkspace.id === "azure-pipelines";
+
+  useEffect(() => {
+    if (canAccessPipelines && inPipelines && workspace.id !== "azure-pipelines") {
+      setWorkspace("azure-pipelines");
+    }
+  }, [canAccessPipelines, inPipelines, setWorkspace, workspace.id]);
 
   // Rutas rápidas dinámicas según el Workspace activo
   const quickRoutes = isPipelinesWorkspace
@@ -80,7 +95,7 @@ export default function Layout({ children }) {
         },
         {
           label: "Monitor en Vivo",
-          sub: "Pipelines actualmente en ejecución y logs en tiempo real",
+          sub: "Pipelines activos y progreso por etapas",
           path: "/pipelines/monitor",
           show: true,
         },
@@ -256,11 +271,17 @@ export default function Layout({ children }) {
   }, [isAdmin, auth?.token]);
 
   return (
-    <div className="app-shell">
+    <div className={inPipelines ? "app-shell app-shell--pipelines" : "app-shell"}>
+      {inPipelines && <button type="button" className="pipeline-navigation-toggle" aria-controls="pipeline-sidebar"
+        aria-expanded={openNavigationFor === location.key}
+        onClick={() => setOpenNavigationFor(openNavigationFor === location.key ? null : location.key)}>
+        <IoMenuOutline aria-hidden="true" /> Menú del portal
+      </button>}
       {/* ====================================================================
           BARRA LATERAL IZQUIERDA (CAMBIA SEGÚN EL WORKSPACE)
           ==================================================================== */}
-      <aside className="sidebar">
+      <aside className="sidebar" id={inPipelines ? "pipeline-sidebar" : undefined}
+        data-navigation-open={inPipelines ? openNavigationFor === location.key : undefined}>
         <img
           src="/logoFicohsa-blanco.png"
           alt="Ficohsa"
@@ -272,7 +293,7 @@ export default function Layout({ children }) {
         </div>
 
         {/* Selector de Workspace */}
-        <WorkspaceSelector />
+        <WorkspaceSelector activeWorkspace={activeWorkspace} allowPipelines={canAccessPipelines} />
 
         {isPipelinesWorkspace ? (
           /* --- MENÚ WORKSPACE 2: PIPELINES AZURE DEVOPS --- */
@@ -474,15 +495,8 @@ export default function Layout({ children }) {
             )}
           </div>
 
-          {/* Grupo derecho: Indicador de Workspace + Notificaciones + Perfil */}
+          {/* Grupo derecho: Notificaciones + Perfil */}
           <div className="topbar-right-group">
-            {isPipelinesWorkspace && (
-              <div className="pool-status-pill" title="Agentes conectados en Azure DevOps">
-                <span className="pool-dot" />
-                <span>Agentes Azure DevOps: Online</span>
-              </div>
-            )}
-
             <button
               type="button"
               className="topbar-icon-btn"

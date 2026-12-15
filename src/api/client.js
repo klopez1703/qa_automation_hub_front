@@ -1,6 +1,7 @@
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
-async function request(path, { method = 'GET', body, token } = {}) {
+/** @param {string} path @param {{ method?: string, body?: unknown, token?: string, signal?: AbortSignal, responseType?: 'blob' }} [options] */
+async function request(path, { method = 'GET', body, token, signal, responseType } = {}) {
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -8,13 +9,21 @@ async function request(path, { method = 'GET', body, token } = {}) {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
 
   if (res.status === 204) return null;
+  if (res.ok && responseType === 'blob') return res.blob();
 
   // 1. Parsear la respuesta ANTES de evaluar res.status o data?.code
   const isJson = res.headers.get('content-type')?.includes('application/json');
-  const data = isJson ? await res.json() : await res.text();
+  let data;
+  try {
+    data = isJson ? await res.json() : await res.text();
+  } catch (error) {
+    if (res.ok) throw error;
+  }
+  signal?.throwIfAborted();
 
   // 2. Detección de sesión expirada o cuenta desactivada (solo fuera de /auth/login)
   if (!path.includes('/auth/login')) {
@@ -37,15 +46,19 @@ async function request(path, { method = 'GET', body, token } = {}) {
       (isJson && (data?.error || data?.message)) ||
       (typeof data === 'string' && data) ||
       'Ocurrió un error inesperado.';
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: res.status });
   }
 
   return data;
 }
 
 export const api = {
-  get: (path, token) => request(path, { token }),
-  post: (path, body, token) => request(path, { method: 'POST', body, token }),
+  /** @param {string} path @param {string} [token] @param {AbortSignal} [signal] */
+  get: (path, token, signal) => request(path, { token, signal }),
+  /** @param {string} path @param {string} [token] @param {AbortSignal} [signal] */
+  getBlob: (path, token, signal) => request(path, { token, signal, responseType: 'blob' }),
+  /** @param {string} path @param {unknown} body @param {string} [token] @param {AbortSignal} [signal] */
+  post: (path, body, token, signal) => request(path, { method: 'POST', body, token, signal }),
   put: (path, body, token) => request(path, { method: 'PUT', body, token }),
   patch: (path, body, token) => request(path, { method: 'PATCH', body, token }),
   del: (path, token) => request(path, { method: 'DELETE', token }),

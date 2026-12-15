@@ -5,6 +5,9 @@ export default function ConfirmCancelModal({
   onClose,
   onConfirm,
   isCanceling,
+  confirmDisabled = false,
+  title = "¿Deseas cancelar la automatización?",
+  description = "Esta acción detendrá las pruebas en el POS, liberará los procesos del servidor y no actualizará la matriz.",
 }) {
   if (!isOpen) return null;
 
@@ -20,12 +23,11 @@ export default function ConfirmCancelModal({
         <div className="ccm-icon">⚠️</div>
 
         <h3 id="ccm-modal-title" className="ccm-title">
-          ¿Deseas cancelar la automatización?
+          {title}
         </h3>
 
         <p className="ccm-description">
-          Esta acción detendrá las pruebas en el POS, liberará los procesos del
-          servidor y no actualizará la matriz.
+          {description}
         </p>
 
         <div className="ccm-actions">
@@ -42,7 +44,7 @@ export default function ConfirmCancelModal({
             type="button"
             className="ccm-btn ccm-btn--danger"
             onClick={onConfirm}
-            disabled={isCanceling}
+            disabled={isCanceling || confirmDisabled}
           >
             {isCanceling ? "Cancelando..." : "Sí, cancelar"}
           </button>
