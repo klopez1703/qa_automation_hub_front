@@ -9,9 +9,10 @@ import { VscRunCompact, VscGitPullRequestCreate } from "react-icons/vsc";
 import { TbListDetailsFilled, TbLogout } from "react-icons/tb";
 import { GrCatalog } from "react-icons/gr";
 import { BiSolidUserCircle } from "react-icons/bi";
-import { IoTicket, IoNotificationsOutline, IoSearchOutline } from "react-icons/io5";
+import { IoMenuOutline, IoTicket, IoNotificationsOutline, IoSearchOutline } from "react-icons/io5";
 import { MdSpaceDashboard } from "react-icons/md";
 import { Layers, Activity, History } from "lucide-react";
+import { PIPELINE_PERMISSION } from "../api/azureDevopsApi";
 
 import "../styles/Layout.css";
 
@@ -26,6 +27,7 @@ function getInitials(name = "") {
 
 export default function Layout({ children }) {
   const { auth, logout } = useAuth();
+  const { workspace, setWorkspace, workspaces } = useWorkspace();
   const { isPipelinesWorkspace } = useWorkspace();
   const navigate = useNavigate();
 
@@ -47,6 +49,7 @@ export default function Layout({ children }) {
   // Buscador global superior
   const [globalQuery, setGlobalQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [openNavigationFor, setOpenNavigationFor] = useState(null);
   const searchWrapRef = useRef(null);
   const searchInputRef = useRef(null);
 
@@ -77,7 +80,20 @@ export default function Layout({ children }) {
     return perms.includes("*") || perms.includes(permission);
   };
 
-  const canAny = (...perms) => isSuperAdmin || perms.some((p) => can(p));
+  const canAny = (...perms) => isAdmin || perms.some((p) => can(p));
+  const canAccessPipelines = can(PIPELINE_PERMISSION);
+  const inPipelines = location.pathname === "/pipelines" || location.pathname.startsWith("/pipelines/");
+  const sharedRoute = location.pathname === "/profile" || location.pathname === "/tickets";
+  const activeWorkspace = canAccessPipelines && inPipelines
+    ? workspaces.find(({ id }) => id === "azure-pipelines")
+    : canAccessPipelines && sharedRoute ? workspace : workspaces[0];
+  const isPipelinesWorkspace = activeWorkspace.id === "azure-pipelines";
+
+  useEffect(() => {
+    if (canAccessPipelines && inPipelines && workspace.id !== "azure-pipelines") {
+      setWorkspace("azure-pipelines");
+    }
+  }, [canAccessPipelines, inPipelines, setWorkspace, workspace.id]);
 
   const quickRoutes = isPipelinesWorkspace
     ? [
@@ -95,7 +111,7 @@ export default function Layout({ children }) {
         },
         {
           label: "Monitor en Vivo",
-          sub: "Pipelines actualmente en ejecución y logs en tiempo real",
+          sub: "Pipelines activos y progreso por etapas",
           path: "/pipelines/monitor",
           show: true,
         },
@@ -323,8 +339,17 @@ export default function Layout({ children }) {
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={inPipelines ? "app-shell app-shell--pipelines" : "app-shell"}>
+      {inPipelines && <button type="button" className="pipeline-navigation-toggle" aria-controls="pipeline-sidebar"
+        aria-expanded={openNavigationFor === location.key}
+        onClick={() => setOpenNavigationFor(openNavigationFor === location.key ? null : location.key)}>
+        <IoMenuOutline aria-hidden="true" /> Menú del portal
+      </button>}
+      {/* ====================================================================
+          BARRA LATERAL IZQUIERDA (CAMBIA SEGÚN EL WORKSPACE)
+          ==================================================================== */}
+      <aside className="sidebar" id={inPipelines ? "pipeline-sidebar" : undefined}
+        data-navigation-open={inPipelines ? openNavigationFor === location.key : undefined}>
         <img
           src="/logoFicohsa-blanco.png"
           alt="Ficohsa"
@@ -335,7 +360,8 @@ export default function Layout({ children }) {
           {isPipelinesWorkspace ? "Self-Service Hub" : "Portal QA Automation"}
         </div>
 
-        <WorkspaceSelector />
+        {/* Selector de Workspace */}
+        <WorkspaceSelector activeWorkspace={activeWorkspace} allowPipelines={canAccessPipelines} />
 
         {isPipelinesWorkspace ? (
           <nav className="nav-links">
@@ -530,129 +556,22 @@ export default function Layout({ children }) {
               </div>
             )}
           </div>
+
+          {/* Grupo derecho: Notificaciones + Perfil */}
           <div className="topbar-right-group">
-            {/* Aviso si el usuario está en modo Préstamo Temporal */}
-            {currentUser?.isTemporary && currentUser?.accessExpiresAt && (
-              <button
-                type="button"
-                className="pool-status-pill"
-                style={{
-                  background: "rgba(245, 158, 11, 0.14)",
-                  borderColor: "rgba(245, 158, 11, 0.35)",
-                  color: "#f59e0b",
-                  cursor: "pointer",
-                }}
-                onClick={() => navigate("/tickets?type=EXTENSION_TEMPORAL")}
-                title="Haz clic para solicitar extensión de tu préstamo al Admin de tu Squad"
-              >
-                <span>
-                  ⏳ Préstamo vence:{" "}
-                  {new Date(currentUser.accessExpiresAt).toLocaleDateString("es-HN")}
-                </span>
-              </button>
-            )}
-
-            {isPipelinesWorkspace && (
-              <div className="pool-status-pill" title="Agentes conectados en Azure DevOps">
-                <span className="pool-dot" />
-                <span>Agentes Azure DevOps: Online</span>
-              </div>
-            )}
-
-            {/* Campana de Notificaciones + Tickets */}
-            <div style={{ position: "relative" }} ref={notifWrapRef}>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setNotifOpen((prev) => !prev)}
-                title="Notificaciones y alertas"
-              >
-                <IoNotificationsOutline size={19} />
-                {(unreadNotifs + (isAnyAdmin ? pendingTickets : 0)) > 0 && (
-                  <span className="topbar-icon-dot">
-                    {unreadNotifs + (isAnyAdmin ? pendingTickets : 0)}
-                  </span>
-                )}
-              </button>
-
-              {notifOpen && (
-                <div
-                  className="topbar-search-dropdown"
-                  style={{
-                    right: 0,
-                    left: "auto",
-                    width: "360px",
-                    maxHeight: "420px",
-                    overflowY: "auto",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "10px 14px",
-                      borderBottom: "1px solid rgba(148,163,184,0.18)",
-                    }}
-                  >
-                    <strong style={{ fontSize: "0.85rem" }}>Notificaciones</strong>
-                    {notifications.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllNotificationsRead}
-                        style={{
-                          background: "transparent",
-                          border: "none",
-                          color: "#3b82f6",
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        Marcar leídas
-                      </button>
-                    )}
-                  </div>
-
-                  {isAnyAdmin && pendingTickets > 0 && (
-                    <button
-                      type="button"
-                      className="topbar-search-item"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        navigate("/tickets");
-                      }}
-                    >
-                      <strong>🎫 {pendingTickets} ticket(s) pendientes de gestión</strong>
-                      <span>Haz clic para revisar, aprobar o escalar VB</span>
-                    </button>
-                  )}
-
-                  {notifications.length === 0 && !(isAnyAdmin && pendingTickets > 0) ? (
-                    <div
-                      style={{
-                        padding: "18px 14px",
-                        textAlign: "center",
-                        fontSize: "0.82rem",
-                        color: "#94a3b8",
-                      }}
-                    >
-                      No tienes notificaciones pendientes.
-                    </div>
-                  ) : (
-                    notifications.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        className="topbar-search-item"
-                        onClick={() => handleNotificationClick(n)}
-                      >
-                        <strong>{n.title}</strong>
-                        <span>{n.message}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={() => navigate("/tickets")}
+              title={
+                isAdmin && pendingTickets > 0
+                  ? `${pendingTickets} solicitudes pendientes`
+                  : "Gestión de tickets"
+              }
+            >
+              <IoNotificationsOutline size={19} />
+              {isAdmin && pendingTickets > 0 && (
+                <span className="topbar-icon-dot">{pendingTickets}</span>
               )}
             </div>
 

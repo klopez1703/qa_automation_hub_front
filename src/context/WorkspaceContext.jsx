@@ -7,14 +7,12 @@ export const WORKSPACES = [
     name: "Portal Automatización",
     subtitle: "Operación QA & POS",
     defaultRoute: "/",
-    azureProject: "Ficohsa-Digital-QA",
   },
   {
     id: "azure-pipelines",
     name: "Pipelines Azure DevOps",
     subtitle: "Self-Service Hub",
     defaultRoute: "/pipelines",
-    azureProject: "Ficohsa-Digital-QA",
   },
 ];
 
@@ -56,7 +54,6 @@ export function WorkspaceProvider({ children }) {
         workspace,
         setWorkspace,
         workspaces: WORKSPACES,
-        isPipelinesWorkspace: workspace.id === "azure-pipelines",
       }}
     >
       {children}

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../api/client';
 
 const AuthContext = createContext(null);
+const AUTH_KEY = 'qa-hub-auth';
 
 function isTokenExpired(token) {
   if (!token) return true;
@@ -16,37 +17,45 @@ function isTokenExpired(token) {
   }
 }
 
+function parseSession(saved) {
+  try {
+    const session = JSON.parse(saved);
+    return session?.token && !isTokenExpired(session.token) ? session : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
   const [auth, setAuth] = useState(() => {
-    const saved = localStorage.getItem('qa-hub-auth');
-    if (!saved) return null;
-
-    try {
-      const parsed = JSON.parse(saved);
-      if (parsed?.token && !isTokenExpired(parsed.token)) {
-        return parsed;
-      }
-    } catch (e) {
-      console.error('Error al analizar token:', e);
-    }
-
-    localStorage.removeItem('qa-hub-auth');
-    return null;
+    const session = parseSession(localStorage.getItem(AUTH_KEY));
+    if (!session) localStorage.removeItem(AUTH_KEY);
+    return session;
   });
+
+  useEffect(() => {
+    function syncSession(event) {
+      if (event.storageArea === localStorage && (event.key === AUTH_KEY || event.key === null)) {
+        setAuth(parseSession(localStorage.getItem(AUTH_KEY)));
+      }
+    }
+    window.addEventListener('storage', syncSession);
+    return () => window.removeEventListener('storage', syncSession);
+  }, []);
 
   async function login(email, password) {
     const data = await api.post('/auth/login', { email, password });
     
     // GUARDAR EN STORAGE ANTES DE CAMBIAR EL ESTADO
     if (data?.token) {
-      localStorage.setItem('qa-hub-auth', JSON.stringify(data));
+      localStorage.setItem(AUTH_KEY, JSON.stringify(data));
       setAuth(data);
     }
     return data;
   }
 
   function logout() {
-    localStorage.removeItem('qa-hub-auth');
+    localStorage.removeItem(AUTH_KEY);
     setAuth(null);
     window.location.href = '/login';
   }

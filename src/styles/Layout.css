@@ -637,3 +637,32 @@ html[data-theme="dark"] .sidebar-workspace-menu{
     max-width: 100%;
   }
 }
+
+.pipeline-navigation-toggle {
+  display: none;
+}
+
+@media (max-width: 850px) {
+  .app-shell--pipelines { flex-direction: column; }
+  .app-shell--pipelines > .pipeline-navigation-toggle {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.65rem 1rem;
+    border: 0;
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .app-shell--pipelines > .sidebar {
+    display: none;
+    position: relative;
+    width: 100%;
+    height: auto;
+    max-height: 68dvh;
+    overflow-y: auto;
+    border-radius: 0;
+  }
+  .app-shell--pipelines > .sidebar[data-navigation-open="true"] { display: flex; }
+  .app-shell--pipelines > .main { margin-left: 0; padding: 0.75rem; }
+}

@@ -15,6 +15,7 @@ import TicketsPage from "./pages/TicketsPage";
 import ChangePasswordPage from "./pages/ChangePassword";
 import ProfilePage from "./pages/ProfilePage";
 import ExecutionsPipelenesPage from "./pages/ExecutionsPipelenePage";
+import { PIPELINE_PERMISSION } from "./api/azureDevopsApi";
 
 import "./styles/theme.css";
 
@@ -24,6 +25,12 @@ function withLayout(children, { roles, anyPermissions } = {}) {
       <Layout>{children}</Layout>
     </ProtectedRoute>
   );
+}
+
+function pipelineView(initialView) {
+  return withLayout(<ExecutionsPipelenesPage initialView={initialView} />, {
+    anyPermissions: [PIPELINE_PERMISSION],
+  });
 }
 
 export default function App() {
@@ -91,20 +98,21 @@ export default function App() {
             {/* Workspace 2: Pipelines Azure DevOps (Self-Service Hub) */}
             <Route
               path="/pipelines"
-              element={withLayout(<ExecutionsPipelenesPage initialView="dashboard" />)}
+              element={pipelineView("dashboard")}
             />
             <Route
               path="/pipelines/suites"
-              element={withLayout(<ExecutionsPipelenesPage initialView="catalog" />)}
+              element={pipelineView("catalog")}
             />
             <Route
               path="/pipelines/monitor"
-              element={withLayout(<ExecutionsPipelenesPage initialView="monitor" />)}
+              element={pipelineView("monitor")}
             />
             <Route
               path="/pipelines/history"
-              element={withLayout(<ExecutionsPipelenesPage initialView="history" />)}
+              element={pipelineView("history")}
             />
+            <Route path="/pipelines/runs/:runId" element={pipelineView("report")} />
 
             {/* Redirección por si quedó algún enlace antiguo */}
             <Route path="/pipelene" element={<Navigate to="/pipelines" replace />} />
