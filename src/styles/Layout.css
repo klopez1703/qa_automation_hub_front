@@ -35,11 +35,6 @@
   color: #f8fafc;
 }
 
-.sidebar-theme-row {
-  margin-top: 14px;
-  width: 40%;
-}
-
 .sidebar .theme-toggle-btn {
   width: 100%;
   background: rgba(255, 255, 255, 0.08);
@@ -50,10 +45,6 @@
 .sidebar .theme-toggle-btn:hover {
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.3);
-}
-
-.sidebar-logout-row {
-  margin-top: 12px;
 }
 
 .sidebar-logout-btn {
